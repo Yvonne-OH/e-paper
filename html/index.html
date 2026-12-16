@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+
+
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark light">
+<script src="js/theme.js"></script>
+<link rel="stylesheet" href="css/theme.css">
+<title>Paper — E-Ink Display</title>
+<link rel="stylesheet" href="css/ink.css">
+</head>
+<body>
+<header>
+  <h1><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#162937"/><circle cx="23" cy="12" r="4" fill="white"/><path d="M5 25 14 13 20 21 24 17 31 25Z" fill="white"/></svg>Paper</h1>
+  <div class="device">  <div class="power" role="status">
+    <span class="cell" aria-hidden="true"><span id="fill"></span></span>
+    <span id="power">Battery —</span>
+    <span id="source">Connect to see the battery voltage.</span>
+  </div>
+<span id="state">Not connected</span><button id="theme" type="button" aria-label="Switch theme">
+    <svg class="sun" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+    <svg class="moon" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 14.1A9 9 0 0 1 9.9 3.2a9 9 0 1 0 10.9 10.9Z"/></svg>
+  </button><button id="connect">
+    <svg width="16" height="20" viewBox="0 0 16 20" aria-hidden="true"><path d="m2 5 11 10-5 4V1l5 4L2 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Connect</span></button></div>
+</header>
+<main>
+ <section class="display" aria-label="E-Ink Preview">
+  <div class="heading"><h2 id="layoutName">Clock</h2><button id="save" class="quiet">
+   <svg width="17" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1v12m-5-5 5 5 5-5M2 13v5h16v-5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/></svg>Save PNG</button></div>
+  <div class="stage">
+   <div class="case"><div class="glass"><canvas width="296" height="128" id="view" aria-label="296 × 128 display preview"></canvas></div></div>
+  </div>
+   <div id="airrow"><label><span><svg width="29" height="29" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#148777"/><path d="M6 12h9a3 3 0 1 0-3-3M6 16h17a3 3 0 1 0-3-3M7 20h10a3 3 0 1 1-3 3" stroke="white" stroke-linecap="round" stroke-width="2"/></svg>Air quality<small id="airnote">On · Sync Clock to apply</small></span><input id="airToggle" type="checkbox" role="switch" checked aria-label="Air quality"></label>
+   <label id="intervalRow">Sensor refresh
+    <select id="interval" aria-label="Sensor refresh interval">
+     <option value="0">Auto · 2–3 min</option><option value="5">5 min</option><option value="10">10 min</option>
+     <option value="15">15 min</option><option value="30">30 min</option><option value="60">1 hour</option><option value="120">2 hours</option>
+    </select>
+   </label>
+   <label><span><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#3267bc"/><circle cx="16" cy="16" r="5" fill="white"/><circle cx="16" cy="16" r="10" stroke="white" opacity=".8" stroke-width="2" stroke-dasharray="2 5.85" fill="none"/></svg>Status LED<small id="lednote">Sync Clock to apply</small></span><input id="ledToggle" type="checkbox" role="switch" checked aria-label="Status LED"></label></div>
+  <section class="air" aria-label="Air quality">
+   <div class="heading"><h2 id="comfort"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><circle cx="18" cy="18" r="17" fill="currentColor"/><g fill="var(--face-ink)"><ellipse cx="12.5" cy="14" rx="1.7" ry="2.6"/><ellipse cx="23.5" cy="14" rx="1.7" ry="2.6"/></g><path id="mouth" d="M12 23h12" fill="none" stroke="var(--face-ink)" stroke-width="2.5" stroke-linecap="round"/></svg><span id="mood">Room climate</span></h2><span id="fresh">Offline</span></div>
+   <dl>
+    <div><dt>eCO₂</dt><dd id="co2">—</dd><small>ppm</small></div>
+    <div><dt>TVOC</dt><dd id="voc">—</dd><small>µg/m³</small></div>
+    <div><dt>HCHO</dt><dd id="hcho">—</dd><small>µg/m³</small></div>
+    <div><dt>Temperature</dt><dd id="temp">—</dd><small>°C</small></div>
+    <div><dt>Humidity</dt><dd id="rh">—</dd><small>% RH</small></div>
+   </dl>
+   <p id="alert" role="status" hidden></p>
+  </section>
+  <div class="spec"><span>HINK E029</span><span>2.9″ · 296 × 128</span><span class="colors" aria-label="Black, white and red"><i></i><i></i><i></i></span></div>
+ </section>
+ <section class="control" aria-label="Display settings">
+  <h2>Display</h2>
+  <div id="modes" role="group" aria-label="Display">
+   <button data-mode="2" aria-pressed="true">Clock</button>
+   <button data-mode="1" aria-pressed="false">Calendar</button>
+   <button data-mode="0" aria-pressed="false">Photo</button>
+  </div>
+  <div id="dates" class="fields">
+
+   <div id="monthnav" hidden>
+    <button id="prevMonth" aria-label="Previous month"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6"/></svg></button>
+    <strong aria-live="polite" id="monthName"></strong>
+    <button id="nextMonth" aria-label="Next month"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4l6 6-6 6"/></svg></button>
+   </div>
+   <label>Date<input id="day" type="date" min="2025-02-01" max="2050-12-31"></label>
+   <label id="weekrow" hidden>Start week on<select id="week"><option value="1">Monday</option><option value="0" selected>Sunday</option></select></label>
+   <label id="timerow">Time<input type="time" id="time"></label>
+   <button class="quiet" id="now">Use current time</button>
+  </div>
+  <div id="photo" class="fields" hidden>
+   <button id="choose">Choose photo</button><input type="file" id="file" accept="image/*" hidden>
+   <label>Resize<select id="fit"><option value="cover">Fill</option><option value="contain">Fit</option></select></label>
+   <label>Dithering<select id="dither"><option value="atkinson">Atkinson</option><option value="floydSteinberg">Floyd–Steinberg</option><option value="bayer">Bayer</option></select></label>
+  </div>
+  <p id="hint"></p>
+  <button id="send" class="primary" disabled>Sync Clock</button>
+  <p role="status" id="message"></p>
+ </section>
+</main>
+<footer><span>Paper &nbsp; / &nbsp; nRF52811</span><a href="advanced.html">Advanced tools ↗</a></footer>
+<script src="js/ink.js"></script>
+<script src="js/dithering.js"></script>
+<script src="js/studio.js"></script>
+</body></html>

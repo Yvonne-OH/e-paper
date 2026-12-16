@@ -1,0 +1,147 @@
+const {chromium}=require('playwright');
+const {pathToFileURL}=require('url'),assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||'/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',headless:true,args:['--disable-background-networking']});
+ try {
+ for(const [width,height,colorScheme] of [[1280,820,'light'],[390,844,'dark'],[320,700,'light'],[960,740,'dark']]){
+ const page=await browser.newPage({viewport:{width,height},colorScheme});
+ const errors=[];
+ page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+ await page.addInitScript(()=>{
+ const writes=window.writes=[];
+ const ch=window.mock=new EventTarget();
+ ch.writeValueWithResponse=async bytes=>{writes.push([...bytes])};
+ ch.startNotifications=async ()=>{
+  ch.value=new DataView(new ArrayBuffer(window.old ? 13 : window.legacy ? 17 : window.previous ? 18 : 20));ch.value.setUint8(7,window.old?2:18);
+  if(!window.old) {ch.value.setUint16(13,2940,true);ch.value.setUint8(15,79);ch.value.setUint8(16,1);if(!window.legacy) ch.value.setUint8(17,1)}
+  if(ch.value.byteLength===20) ch.value.setUint8(19,60);
+  ch.dispatchEvent(new Event('characteristicvaluechanged'));
+  if(!window.old){
+   ch.value=new DataView(Uint8Array.from([44,0,4,0,0,1,102,1,15,1,75,13]).buffer);
+   ch.dispatchEvent(new Event('characteristicvaluechanged'));
+   ch.value.setUint8(2,100);
+   ch.dispatchEvent(new Event('characteristicvaluechanged'));
+  }
+ };
+ const device=new EventTarget();device.name='EPD-TEST';
+ device.gatt={connect:async()=>{device.gatt.connected=true;return {getPrimaryService:async()=>({getCharacteristic:async()=>ch})}},disconnect:()=>{device.gatt.connected=false;device.dispatchEvent(new Event('gattserverdisconnected'))}};
+ Object.defineProperty(navigator,'bluetooth',{value:{requestDevice:async()=>device}});
+ });
+ await page.goto(pathToFileURL(process.cwd()+'/html/index.html').href);
+ await page.waitForFunction(()=>!document.querySelector('#save').disabled,null,{timeout:4000}).catch(()=>{throw Error(errors.join(','))});
+ assert.equal(await page.textContent('#modes [aria-pressed=true]'),'Clock');
+ assert.equal(await page.textContent('#send'),'Sync Clock');
+ assert.ok(await page.isVisible('#time') && await page.isHidden('#week'));
+ await page.fill('#day','2026-12-16');
+ await page.fill('#time','08:36');
+ assert.equal(await page.textContent('#power'),'Battery —');
+ if(width===960||width===390) await page.click('#connect');
+ await page.evaluate(()=>document.activeElement.blur());
+ await page.screenshot({path:'.build/page'+width+'.png',fullPage:true});
+ const metrics=await page.evaluate(()=>[document.documentElement.scrollWidth,document.documentElement.scrollHeight]);
+ console.log(width,metrics,errors);
+ assert.ok(metrics[0]<=width);
+ for (const sel of ['html','body','.stage','#airrow','.control','.air']) {
+   assert.equal(await page.locator(sel).evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(0, 0, 0)');
+ }
+ const frame=()=>page.locator('#view').evaluate(c=>c.toDataURL());
+ const original=await frame();
+ await page.click('#theme');
+ assert.equal(await frame(),original);
+ for(const sel of ['html','body','.stage','#airrow','.control','.air']) {
+   assert.equal(await page.locator(sel).evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+ }
+ await page.evaluate(()=>document.activeElement.blur());
+ await page.screenshot({path:'.build/white'+width+'.png',fullPage:true});
+ await page.click('[data-mode="1"]');
+ assert.equal(await page.textContent('#now'),'Today');
+ await page.screenshot({path:'.build/cal'+width+'.png',fullPage:true});
+ await page.fill('#day','2028-01-31');
+ await page.click('#nextMonth');
+ assert.equal(await page.inputValue('#day'),'2028-02-29');
+ assert.equal(await page.textContent('#monthName'),'February 2028');
+ await page.fill('#day','2025-02-01');assert.ok(await page.isDisabled('#prevMonth'));
+ await page.fill('#day','2050-12-31');assert.ok(await page.isDisabled('#nextMonth'));
+ await page.fill('#day','2026-12-16');
+ await page.click('#theme');
+ await page.click('[data-mode="2"]');
+ assert.equal(await frame(),original);
+ assert.deepEqual(await page.evaluate(()=>writes),[]);
+ if(width===1280){
+ await page.evaluate(()=>window.old=true);await page.click('#connect');assert.ok(await page.isDisabled('#send'));await page.click('#connect');
+ await page.evaluate(()=>{window.old=false;window.legacy=true});await page.click('#connect');
+ assert.ok(await page.isDisabled('#ledToggle'));await page.click('#connect');
+ await page.evaluate(()=>{window.legacy=false;window.previous=true});await page.click('#connect');
+ assert.ok(await page.isDisabled('#interval'));
+ await page.click('[data-mode="1"]');
+ assert.ok(await page.isDisabled('#airToggle'));
+ await page.click('[data-mode="2"]');
+ await page.click('#connect');await page.evaluate(()=>window.previous=false);await page.click('#connect');
+ assert.ok(await page.isChecked('#ledToggle'));
+ await page.click('#ledToggle');await page.click('#send');
+ assert.deepEqual(await page.evaluate(()=>writes.pop().slice(6)),[2,1,0,0]);
+ await page.click('#ledToggle');
+ assert.equal(await page.textContent('#power'),'Battery 2.94 V');
+ assert.deepEqual(await page.locator('.air dd').allTextContents(),['358','4','0','27.1','33.1']);
+ await page.screenshot({path:'.build/connected.png',fullPage:true});
+ assert.equal(await page.textContent('#mood'),'Fair comfort');
+ await page.evaluate(()=>{
+   const f=Uint8Array.from([44,2,89,0,81,3,233,1,54,1,244,0]);
+   f[11]=-f.reduce((a,b)=>a+b);
+   window.mock.value=new DataView(f.buffer);
+   window.mock.dispatchEvent(new Event('characteristicvaluechanged'));
+ });
+ assert.equal(await page.locator('.air .high').count(),3);
+ assert.ok(await page.isVisible('#alert'));
+ assert.ok(await page.locator('.air .high dd').evaluateAll(nodes=>nodes.every(n=>getComputedStyle(n).color!==getComputedStyle(document.querySelector('#alert')).color)));
+ assert.equal(await page.textContent('#mood'),'Uncomfortable');
+ await page.screenshot({path:'.build/high.png',fullPage:true});
+ await page.click('#airToggle');
+ assert.ok(await page.isHidden('.air'));
+ await page.click('#send');
+ await page.screenshot({path:'.build/plain.png',fullPage:true});
+ await page.click('#airToggle');await page.click('#send');
+ assert.deepEqual(await page.evaluate(()=>writes.map(w=>[w[0],...w.slice(6)])),[[32,2,0,1,0],[32,2,1,1,0]]);
+ await page.selectOption('#interval','15');await page.click('#send');
+ await page.click('[data-mode="1"]');
+ assert.equal(await page.inputValue('#interval'),'60');
+ await page.selectOption('#week','1');await page.selectOption('#interval','120');
+ await page.click('#send');
+ await page.click('#airToggle');await page.click('#send');
+ assert.ok(await page.isHidden('#interval'));
+ await page.click('[data-mode="2"]');
+ assert.equal(await page.inputValue('#interval'),'15');
+ assert.ok(await page.isChecked('#airToggle'));
+ assert.deepEqual(await page.evaluate(()=>writes.slice(2).map(w=>w.slice(6))),[[2,1,1,15],[1,1,1,120,1],[1,0,1,120,1]]);
+ await page.evaluate(()=>{
+   const cfg=Uint8Array.from([20,19,6,5,4,3,2,18,255,255,7,1,1,124,11,79,1,1,15,248]);
+   window.mock.value=new DataView(cfg.buffer);
+   window.mock.dispatchEvent(new Event('characteristicvaluechanged'));
+ });
+ await page.click('[data-mode="1"]');
+ assert.ok(!await page.isChecked('#airToggle'));
+ await page.click('#airToggle');
+ assert.equal(await page.inputValue('#interval'),'120');
+ await page.click('[data-mode="0"]');await page.setInputFiles('#file','docs/ink/clock.png');await page.waitForFunction(()=>!document.querySelector('#send').disabled);
+ await page.click('#send');assert.equal(await page.evaluate(()=>writes.at(-1)[0]),5);
+ const stats=await page.evaluate(()=>[0,1].map(p=>writes.filter(w=>w[0]===48&&(w[1]&1)===p).reduce((n,w)=>n+w.length-2,0)));
+ assert.deepEqual(stats,[4736,4736]);
+ const dl=page.waitForEvent('download');await page.click('#save');console.log((await dl).suggestedFilename(),stats);
+ await page.click('#connect');assert.ok(await page.isDisabled('#send'));
+ assert.equal(await page.textContent('#power'),'Battery —');
+ assert.equal(await page.textContent('#co2'),'—');
+ }
+ assert.ok(!/[\u4e00-\u9fff]/.test(await page.innerText('body')));
+ await page.click('#theme');
+ await page.reload();
+ assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+ await page.click('footer a');
+ await page.waitForSelector('#connectbutton');
+ assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+ await page.click('#theme');
+ assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+ assert.ok(!/[\u4e00-\u9fff]/.test(await page.innerText('body')));
+ assert.deepEqual(errors,[]);await page.close();
+ }
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -1,0 +1,18 @@
+:root[data-theme] {
+  color-scheme:dark;
+  --paper:#000; --ink:#fff; --muted:#bababa; --line:#333; --surface:#191919;
+  accent-color:var(--ink); background:var(--paper)
+}
+:root[data-theme=light] {
+  color-scheme:light;
+  --paper:#fff; --ink:#000; --muted:#555; --line:#dadada; --surface:#eee;
+}
+#theme {
+  display:grid;place-items:center;flex:none;width:44px;height:44px;
+  border-radius:50%;background:var(--surface);color:var(--ink);padding:0;
+  border:1px solid var(--line);cursor:pointer
+}
+#theme:hover{border-color:var(--ink)}
+#theme svg{width:21px;height:21px}
+[data-theme=light] #theme .sun,[data-theme=dark] #theme .moon{display:none}
+::selection{color:var(--paper);background:var(--ink)}
