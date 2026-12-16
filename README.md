@@ -1,5 +1,7 @@
 # Paper · 电子纸空气时钟
 
+**简体中文** · [English](README.en.md)
+
 一块 2.9 英寸的红黑白墨水屏，平时看时间，偶尔看空气。用浏览器通过蓝牙校时、切换月历、调整读数更新间隔，也可以送上一张照片。
 
 [下载 ZIP](https://github.com/Yvonne-OH/e-paper/archive/refs/heads/main.zip) · [构建与硬件](START.md) · [21VOC 接线与协议](21VOC.md) · [上游项目](https://github.com/tsl0922/EPD-nRF5)
