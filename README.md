@@ -1,87 +1,97 @@
-# Paper · 电子纸空气时钟
+# Paper · E-Paper Air Quality Clock
 
-**简体中文** · [English](README.en.md)
+**English** · [简体中文](README.zh-CN.md)
 
-一块 2.9 英寸的红黑白墨水屏，平时看时间，偶尔看空气。用浏览器通过蓝牙校时、切换月历、调整读数更新间隔，也可以送上一张照片。
+A 2.9-inch clock that keeps the time front and center, with room for a monthly calendar and indoor air readings. Use Bluetooth in your browser to set the time, choose a refresh interval or send a photo.
 
-[下载 ZIP](https://github.com/Yvonne-OH/e-paper/archive/refs/heads/main.zip) · [构建与硬件](START.md) · [21VOC 接线与协议](21VOC.md) · [上游项目](https://github.com/tsl0922/EPD-nRF5)
+[Download ZIP](https://github.com/Yvonne-OH/e-paper/archive/refs/heads/main.zip) · [Quick start](#try-it-in-your-browser) · [Sensor wiring](#connect-a-21voc) · [Build](#build-and-test) · [Upstream](https://github.com/tsl0922/EPD-nRF5)
 
-![时钟模式，08:36，温湿度表情和三项空气读数](docs/ink/clock-3x.png)
+![Clock at 08:36 with temperature and humidity faces and three air readings](docs/ink/clock-3x.png)
 
-**HINK-E029A14-A1　·　296 × 128　·　nRF52811　·　可选 21VOC**
+**HINK-E029A14-A1　·　296 × 128　·　nRF52811　·　Optional 21VOC**
 
-时间占据主画面。红色留给日期、冒号和低电量提醒，右侧三项读数始终为黑色。温度与湿度各有一张小脸。电池直接显示电压，电量低时改为红色空电池。
+The date and colon appear in red. The three air readings stay black, and two small faces show how comfortable the temperature and humidity are. The display shows voltage directly. When it runs low, the voltage turns red and the battery icon appears empty.
 
-## 同一块屏，两种月历
+## One display, two calendars
 
-| 纯日历 | 带空气读数的日历 |
+| Full month | Month with air readings |
 | :---: | :---: |
-| ![纯月历](docs/ink/calendar-3x.png) | ![传感器月历](docs/ink/calendar-air-3x.png) |
-| 午夜换日，保留完整月视图 | 右侧显示读数，默认每小时更新 |
+| ![Full monthly calendar](docs/ink/calendar-3x.png) | ![Calendar with sensor readings](docs/ink/calendar-air-3x.png) |
+| The date advances at midnight. | The right column updates hourly by default. |
 
-以上三张图由固件布局代码按原始像素绘制，放大 3 倍展示。可以查看原尺寸的 [时钟](docs/ink/clock.png)、[日历](docs/ink/calendar.png) 和 [空气日历](docs/ink/calendar-air.png)。实际墨水屏的色泽和残影需在设备上观察。
+The three previews above use the firmware renderer at 3× magnification. See the original pixels in the [clock](docs/ink/clock.png), [calendar](docs/ink/calendar.png) and [calendar with readings](docs/ink/calendar-air.png). Color and ghosting depend on the physical panel.
 
-## 先在浏览器里试试
+## Try it in your browser
 
-| 深色 · 时钟 | 浅色 · 月历 |
+| Dark theme · Clock | Light theme · Calendar |
 | :---: | :---: |
-| ![黑色主题控制页](docs/ink/desktop.png) | ![白色主题控制页](docs/ink/calendar-desktop.png) |
+| ![Clock controls in dark mode](docs/ink/desktop.png) | ![Calendar controls in light mode](docs/ink/calendar-desktop.png) |
 
-[手机上的时钟](docs/ink/mobile.png) · [手机上的月历](docs/ink/calendar-mobile.png) · [关闭空气读数](docs/ink/clock-only.png) · [模拟超限提醒](docs/ink/high-demo.png)
+[Mobile clock](docs/ink/mobile.png) · [Mobile calendar](docs/ink/calendar-mobile.png) · [Clock without readings](docs/ink/clock-only.png) · [Simulated alert](docs/ink/high-demo.png)
 
-1. 下载并解压整个项目，用桌面 Chrome 或 Edge 打开 `html/index.html`。离线预览无需开发板或编译工具。
-2. 选择 **Clock** 或 **Calendar**，调整时间或翻月。用 **Save PNG** 导出 296 × 128 图片。右上角可切换网页黑白主题。
-3. 有兼容固件时，点 **Connect** 选择设备，设置 **Air quality**、**Sensor refresh** 和 **Status LED**，再点 **Sync Clock** 或 **Sync Calendar**。设备同步电脑当前时间，手选日期仅影响预览。断电后请重新校时。
+1. Download and extract the ZIP. Open `html/index.html` in desktop Chrome or Edge. The preview works offline without hardware or a build toolchain.
+2. Choose **Clock** or **Calendar**. Adjust the time or browse months, then select **Save PNG** to export a 296 × 128 image. Switch themes in the upper right.
+3. With compatible firmware, select **Connect** and pair your device. Set **Air quality**, **Sensor refresh** and **Status LED**, then select **Sync Clock** or **Sync Calendar**. Sync uses your computer’s current time. A date selected manually affects only the preview. Sync again after a power loss.
 
-网页截图使用模拟设备演示。若出现 **Firmware update required**，请先核对设备固件版本。
+The screenshots use a simulated device. If you see **Firmware update required**, check the firmware version on your board.
 
-## 什么时候刷新？
+## Refresh schedule
 
-| 模式 | 画面 | 空气读数默认设置 |
+| Mode | Display | Default sensor refresh |
 | --- | --- | --- |
-| 时钟 | 每分钟走时，局刷只更新变化的数字，定期全刷清理残影 | Auto，随全刷每 2–3 分钟更新 |
-| 月历 | 午夜换日 | 开启后每 60 分钟更新 |
+| Clock | Updates changed digits every minute, with periodic full refreshes to clear ghosting | Auto, on each full refresh every 2–3 minutes |
+| Calendar | Advances at midnight | Every 60 minutes when enabled |
 
-两种模式分别保存空气开关和更新周期，可选 **5、10、15、30、60、120 分钟**。例如设置为 15 分钟，屏幕会在每小时的 00、15、30、45 分显示最新读数。关闭采集会停用串口，当前硬件仍给模块供电。
+Each mode remembers its own sensor switch and interval. Choose **5, 10, 15, 30, 60 or 120 minutes**. A 15-minute interval shows the latest reading at 00, 15, 30 and 45 minutes past each hour. Turning off air monitoring stops UART reception. The module still draws power on this board.
 
-### 状态灯
+### Status LEDs
 
-上电依次闪红、绿、蓝。可在网页关闭状态提示。
+At startup the LEDs blink red, green and blue in sequence. The **Status LED** switch controls subsequent alerts. The startup check always runs.
 
-| 🟢 读数正常 | 🔴 任一指标超过提醒线 | 🔵 等待数据 |
+| 🟢 Within limits | 🔴 Any reading above its threshold | 🔵 Waiting for fresh data |
 | :---: | :---: | :---: |
-| 每 500 秒 | 每 120 秒 | 每 500 秒 |
+| Every 500 seconds | Every 120 seconds | Every 500 seconds |
 
-eCO₂ 是估算值。瞬时读数适合观察趋势，不能用来判定室内空气是否达标。
+eCO₂ is an estimate. Use these readings to follow trends. A single reading cannot establish indoor air quality compliance.
 
-## 开发与验证
+## Connect a 21VOC
 
-网页通过 WebAssembly 运行与固件共用的 [C 布局](GUI/Ink029.h)。[数字轮廓](tools/digits.py) 分别生成时钟和日历的单色字形。局刷策略见 [InkRefresh.h](EPD/InkRefresh.h)。
+| Module | nRF52811 board |
+| --- | --- |
+| TX | P0.26 (UART RX, 9600 baud, 8N1) |
+| RX | Leave disconnected for receive-only operation |
+| GND | Common ground |
+| VCC | Check the supply and UART voltage limits for your module revision before connecting. |
 
-在 macOS 上准备 C 编译器、Python 3、Pillow 和 Node.js 后运行以下命令。
+The receiver checks 12-byte frames beginning with `0x2C`. See the [parser](GUI/Voc21.h) and [protocol notes in Chinese](21VOC.md).
+
+## Build and test
+
+The browser runs the same [C layout code](GUI/Ink029.h) as the firmware through WebAssembly. The [glyph generator](tools/digits.py) produces separate monochrome digits for the clock and calendar. See [InkRefresh.h](EPD/InkRefresh.h) for the partial refresh policy.
+
+On macOS, install a C compiler, Make, Python 3, Pillow and Node.js. From the project root, run these commands.
 
 ```sh
 make preview
 make check
 ```
 
-修改布局后，用 Zig 0.13.0 重新生成网页预览。只编译网页时可跳过 SDK 和 Arm 工具链。
+After editing the layout, rebuild the web preview with Zig 0.13.0. The web build runs without the Nordic SDK or Arm toolchain.
 
 ```sh
 make web ZIG="$(command -v zig)"
 make check
 ```
 
-编译设备应用需要 Git 和 Arm GNU 工具链。脚本会从上游固定提交提取 nRF5 SDK 17.1.0 并校验目录版本。
+To build the device application, install Git and the Arm GNU toolchain. The script extracts nRF5 SDK 17.1.0 from a pinned upstream commit and verifies the SDK directory’s Git tree ID.
 
 ```sh
 sh tools/fetch-sdk.sh
 ARM_PREFIX=arm-none-eabi- make firmware
 ```
 
-> **烧录前请核对分区。** `.build/ink029.hex` 只包含应用。目标板已有 S112 7.3.0 和引导程序，应用起点为 `0x19000`。请先阅读 [板级记录](START.md)，保留原机备份。新版月历和独立刷新周期已做软件验证，仍待实屏复测。
+> **Check the flash layout before programming.** Back up the original device first. `.build/ink029.hex` contains only the application, starting at `0x19000`. The target already has S112 7.3.0 and a bootloader. See the [board notes in Chinese](START.md). The latest calendar and independent refresh schedules have passed software tests and await another check on the physical display.
 
-## 来源与许可
+## Credits and license
 
-基于 [tsl0922/EPD-nRF5 · 06e5711](https://github.com/tsl0922/EPD-nRF5/tree/06e5711cab290df9d880582433e6cd35b6e5f48f) 开发，沿用 [GPL v3](LICENSE)。感谢 [GxEPD2](https://github.com/ZinggJM/GxEPD2)、[Waveshare e-Paper](https://github.com/waveshareteam/e-Paper) 和 [ATC_TLSR_Paper](https://github.com/atc1441/ATC_TLSR_Paper)。第三方代码及单独获取的 SDK 遵循各自许可。
-
+Based on [tsl0922/EPD-nRF5 · 06e5711](https://github.com/tsl0922/EPD-nRF5/tree/06e5711cab290df9d880582433e6cd35b6e5f48f) under [GPL v3](LICENSE). Thanks to [GxEPD2](https://github.com/ZinggJM/GxEPD2), [Waveshare e-Paper](https://github.com/waveshareteam/e-Paper) and [ATC_TLSR_Paper](https://github.com/atc1441/ATC_TLSR_Paper). Third-party components and the separately downloaded SDK retain their own licenses.
