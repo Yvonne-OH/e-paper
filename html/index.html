@@ -59,6 +59,7 @@
   <div id="modes" role="group" aria-label="Display">
    <button data-mode="2" aria-pressed="true">Clock</button>
    <button data-mode="1" aria-pressed="false">Calendar</button>
+   <button data-mode="3" aria-pressed="false">Text</button>
    <button data-mode="0" aria-pressed="false">Photo</button>
   </div>
   <div id="dates" class="fields">
@@ -72,6 +73,21 @@
    <label id="weekrow" hidden>Start week on<select id="week"><option value="1">Monday</option><option value="0" selected>Sunday</option></select></label>
    <label id="timerow">Time<input type="time" id="time"></label>
    <button class="quiet" id="now">Use current time</button>
+  </div>
+  <div id="letter" class="fields" hidden>
+   <textarea id="copyText" rows="3" maxlength="500" aria-label="Display text" placeholder="Type your message…">Hello, Paper.</textarea>
+   <div class="typeGrid">
+    <label>Font<select id="face"><option value="sans">Sans</option><option value="serif">Serif</option><option value="mono">Mono</option><option value="kai">Kai</option></select></label>
+    <label>Weight<select id="weight"><option value="400">Regular</option><option value="600" selected>Medium</option><option value="700">Bold</option></select></label>
+    <label>Size (px)<input id="fontPx" type="number" min="8" max="128" value="36"></label>
+    <label>Width (px)<input id="wrapPx" type="number" min="8" max="296" value="296"></label>
+    <label>Ink<select id="foreground"><option value="1">Black</option><option value="2">Red</option><option value="0">White</option></select></label>
+    <label>Paper<select id="background"><option value="0">White</option><option value="1">Black</option><option value="2">Red</option></select></label>
+    <label>X (px)<input id="leftPx" type="number" min="0" max="295" value="0"></label>
+    <label>Y (px)<input id="topPx" type="number" min="0" max="127" value="0"></label>
+   </div>
+   <div class="typeActions"><label>Align<select id="alignment"><option>Left</option><option selected>Center</option><option>Right</option></select></label>
+   <button id="centerText" class="quiet">Center block</button></div>
   </div>
   <div id="photo" class="fields" hidden>
    <button id="choose">Choose photo</button><input type="file" id="file" accept="image/*" hidden>

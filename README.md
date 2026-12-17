@@ -35,6 +35,14 @@ The three previews above use the firmware renderer at 3× magnification. See the
 
 The screenshots use a simulated device. If you see **Firmware update required**, check the firmware version on your board.
 
+## Display a message
+
+Choose **Text** and type one or more lines. Pick a font and weight, set the size (8–128 px) and adjust the width for wrapping. Choose black, red or white for the ink and background. Fonts come from your computer or phone.
+
+Drag the preview or enter **X** and **Y** in display pixels to move the block. **Align** positions lines within the block. **Center block** moves the whole message to the middle of the screen. If the message exceeds the display, shorten it or reduce the size before sending.
+
+Use **Save PNG** to export the preview or **Send Text** to display a static image. Sync Clock or Calendar to resume automatic updates. [View the mobile editor](docs/ink/text-mobile.png).
+
 ## Refresh schedule
 
 | Mode | Display | Default sensor refresh |

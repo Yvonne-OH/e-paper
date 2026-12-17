@@ -12,8 +12,9 @@ let supportsAir=false, schedules=false;
 const interval=$('interval');
 const settings=[null,{on:true,min:60},{on:true,min:0}];
 let saved=[null,null,null];
+const scheduled=()=>mode===1 || mode===2;
 function loadSettings() {
-  if(!mode) return;
+  if(!scheduled()) return;
   toggle.checked=settings[mode].on;
   interval.options[0].disabled=mode===1;
   interval.options[0].hidden=mode===1;
@@ -23,10 +24,10 @@ function airLayout() {
   const enabled=toggle.checked;
   const legacyCalendar=mode===1 && compatible && !schedules;
   const sync=mode===1?'Sync Calendar to apply':'Sync Clock to apply';
-  const pending=mode && (saved[mode]?.on!==enabled || saved[mode]?.min!==settings[mode].min);
-  $('layoutName').textContent=['Photo','Calendar','Clock'][mode];
-  $('airrow').hidden=!mode;
-  document.querySelector('.air').hidden=!enabled || !mode;
+  const pending=scheduled() && (saved[mode]?.on!==enabled || saved[mode]?.min!==settings[mode].min);
+  $('layoutName').textContent=['Photo','Calendar','Clock','Text'][mode];
+  $('airrow').hidden=!scheduled();
+  document.querySelector('.air').hidden=!enabled || !scheduled();
   toggle.disabled=busy || legacyCalendar || (compatible&&!supportsAir);
   $('intervalRow').hidden=!enabled;
   interval.disabled=busy || (compatible&&!schedules);
@@ -58,7 +59,7 @@ function showAir(sample,status) {
     $(key).textContent=air ? (i<3 ? String(air[i]) : (air[i]/10).toFixed(1)) : '—';
   });
   if (air) airExpiry=setTimeout(()=>showAir(null,'No recent data'),9000);
-  if (mode) paint();
+  if (scheduled()) paint();
 }
 function indicators() {
   const flags=air && wasm ? wasm.setAir(1,...air) : 0;
@@ -116,11 +117,12 @@ function browse(delta) {
 $('prevMonth').onclick=()=>browse(-1);
 $('nextMonth').onclick=()=>browse(1);
 function controls() {
-  $('send').disabled = busy || !compatible || !channel || (mode ? !wasm || !validDate() : !photo);
-  $('save').disabled = mode ? !wasm || !validDate() : !photo;
+  const ready=scheduled() ? wasm && validDate() : mode===3 ? textReady : photo;
+  $('send').disabled = busy || !compatible || !channel || !ready;
+  $('save').disabled = !ready;
   $('connect').disabled = busy;
   airLayout();
-  document.querySelectorAll('#modes button,.fields input,.fields button,.fields select').forEach(e=>e.disabled=busy);
+  document.querySelectorAll('#modes button,.fields input,.fields button,.fields select,.fields textarea').forEach(e=>e.disabled=busy);
   $('monthnav').hidden=mode!==1;
   if(mode===1) {
     $('monthName').textContent=validDate()?monthTitle.format($('day').valueAsDate):'Choose date';
@@ -141,7 +143,9 @@ function now() {
   paint();
 }
 function paint() {
+  if(mode===3) renderText();
   controls();
+  if(mode===3) return;
   if (!mode) return paintPhoto();
   if (!wasm) return;
   if ($('message').textContent==='Choose a valid date and time.') say('');
@@ -159,6 +163,110 @@ function paint() {
   pixels.forEach((index,i)=>frame.data.set(inks[index],4*i));
   pen.putImageData(frame,0,0);
 }
+// Text is rasterized locally. The device receives the same two planes as a photo.
+const typefaces={
+  sans:'system-ui, "PingFang SC", "Microsoft YaHei", sans-serif',
+  serif:'Georgia, "Songti SC", SimSun, serif',
+  mono:'Menlo, Consolas, "PingFang SC", monospace',
+  kai:'"Kaiti SC", KaiTi, STKaiti, cursive'
+};
+const mask=document.createElement('canvas');
+const pad=32;
+mask.width=W+2*pad;
+mask.height=H+2*pad;
+const brush=mask.getContext('2d',{willReadFrequently:true});
+let textReady=false, centered=true, drag=null;
+function renderText(){
+  const fg=inks[$('foreground').value], bg=inks[$('background').value];
+  const size=$('fontPx').valueAsNumber, width=$('wrapPx').valueAsNumber;
+  const message=$('copyText').value;
+  const invalid=note=>{
+    $('hint').textContent=note;
+    textReady=false;
+    pen.fillStyle='rgb('+bg.slice(0,3).join(',')+')';
+    pen.fillRect(0,0,W,H);
+  };
+  if(!message.trim()) return invalid('Type a message to preview it.');
+  if(!['fontPx','wrapPx'].every(id=>$(id).value && $(id).validity.valid))
+    return invalid('Choose a font size of 8–128 px and a width of 8–296 px.');
+  brush.font=$('weight').value+' '+size+'px '+typefaces[$('face').value];
+  const measure=line=>brush.measureText(line).width;
+  const lines=[];
+  for(const paragraph of message.split('\n')){
+    let line='';
+    for(const ch of paragraph){
+      if(line && measure(line+ch)>width){
+        lines.push(line);
+        line='';
+      }
+      if(measure(ch)>width) return invalid('Increase the width or reduce the font size.');
+      line+=ch;
+    }
+    lines.push(line);
+  }
+  const step=Math.round(size*1.2);
+  const tooBig='Text exceeds the display. Reduce the size or shorten the message.';
+  if((lines.length-1)*step>=H) return invalid(tooBig);
+  const metrics=lines.map(line=>brush.measureText(line));
+  const baseline=Math.ceil(metrics[0].actualBoundingBoxAscent);
+  const bottom=baseline+(lines.length-1)*step+metrics.at(-1).actualBoundingBoxDescent;
+  if(bottom>H+1) return invalid(tooBig);
+  const longest=Math.max(...metrics.map(m=>m.width));
+  const factor={Left:0,Center:0.5,Right:1}[$('alignment').value];
+  brush.clearRect(0,0,mask.width,mask.height);
+  lines.forEach((line,i)=>brush.fillText(line,pad+Math.round((longest-metrics[i].width)*factor),pad+baseline+i*step));
+  // Threshold coverage once. Position by visible pixels, including glyph overhang.
+  const alpha=brush.getImageData(0,0,mask.width,mask.height).data;
+  let l=mask.width,t=mask.height,r=-1,b=-1;
+  const pixels=[];
+  for(let i=0;i<alpha.length/4;i++) if(alpha[i*4+3]>=112){
+    const x=i%mask.width,y=Math.floor(i/mask.width);
+    l=Math.min(l,x); t=Math.min(t,y); r=Math.max(r,x); b=Math.max(b,y);
+    pixels.push(i);
+  }
+  if(!pixels.length) return invalid('No visible characters. Try another font or size.');
+  const dx=W-(r-l+1),dy=H-(b-t+1);
+  if(dx<0 || dy<0) return invalid(tooBig);
+  function offset(id,max){
+    const el=$(id);
+    el.max=max;
+    const n=centered?Math.floor(max/2):Math.min(max,Math.max(0,Math.round(el.valueAsNumber||0)));
+    if(document.activeElement!==el || centered) el.value=n;
+    return n;
+  }
+  const x=offset('leftPx',dx),y=offset('topPx',dy);
+  const frame=pen.createImageData(W,H);
+  for(let i=0;i<frame.data.length;i+=4) frame.data.set(bg,i);
+  for(const i of pixels) frame.data.set(fg,4*((y+Math.floor(i/mask.width)-t)*W+x+i%mask.width-l));
+  pen.putImageData(frame,0,0);
+  textReady=true;
+  $('hint').textContent='Drag the preview to move the text. X and Y mark its top-left corner.';
+}
+$('letter').oninput=event=>{
+  const id=event.target.id;
+  if(id==='leftPx'||id==='topPx') centered=false;
+  if($('foreground').value===$('background').value){
+    $(id==='foreground'?'background':'foreground').value=$('foreground').value==='0'?'1':'0';
+  }
+  paint();
+};
+for(const id of ['leftPx','topPx']) $(id).onblur=()=>{if(mode===3) paint()};
+$('centerText').onclick=()=>{centered=true;paint()};
+view.onpointerdown=e=>{
+  if(mode!==3 || busy || !textReady || !e.isPrimary || e.button!==0) return;
+  view.setPointerCapture(e.pointerId);
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:Number($('leftPx').value),top:Number($('topPx').value)};
+};
+view.onpointermove=e=>{
+  if(!drag || e.pointerId!==drag.id || mode!==3 || busy) return;
+  centered=false;
+  const box=view.getBoundingClientRect();
+  $('leftPx').value=drag.left+Math.round((e.clientX-drag.x)*W/box.width);
+  $('topPx').value=drag.top+Math.round((e.clientY-drag.y)*H/box.height);
+  paint();
+};
+view.onlostpointercapture=()=>{drag=null};
+
 function paintPhoto() {
   pen.fillStyle = '#fff';
   pen.fillRect(0,0,W,H);
@@ -184,16 +292,18 @@ function choose(n) {
   loadSettings();
   for (const button of document.querySelectorAll('[data-mode]'))
     button.setAttribute('aria-pressed', Number(button.dataset.mode)===mode);
-  $('dates').hidden=!mode;
+  $('dates').hidden=!scheduled();
   $('photo').hidden=!!mode;
+  $('letter').hidden=mode!==3;
+  view.classList.toggle('movable',mode===3);
   $('weekrow').hidden=mode!==1;
   $('now').textContent=mode===1?'Today':'Use current time';
   $('timerow').hidden=mode!==2;
-  $('send').textContent=['Send Photo','Sync Calendar','Sync Clock'][mode];
+  $('send').textContent=['Send Photo','Sync Calendar','Sync Clock','Send Text'][mode];
   $('hint').textContent=[
     'Photos stay on this device. The display keeps the image until your next sync.',
     'Preview any date. Sync uses today’s date and updates at midnight.',
-    'Time updates every minute.'
+    'Time updates every minute.', ''
   ][mode];
   paint();
 }
@@ -215,7 +325,7 @@ $('file').onchange=async e=>{
 };
 $('save').onclick=()=>{
   const a=document.createElement('a');
-  a.download='ink-'+['photo','calendar','clock'][mode]+(mode?'-'+$('day').value:'')+'.png';
+  a.download='ink-'+['photo','calendar','clock','text'][mode]+(scheduled()?'-'+$('day').value:'')+'.png';
   a.href=view.toDataURL('image/png');
   a.click();
 };
@@ -305,7 +415,7 @@ async function send() {
   busy=true;
   controls();
   try {
-    if(mode) {
+    if(scheduled()) {
       const date=new Date(), zone=-date.getTimezoneOffset()/60;
       if(!Number.isInteger(zone)) throw new Error('This firmware only supports whole-hour time zones.');
       const t=Math.floor(date.getTime()/1000);
@@ -330,7 +440,7 @@ async function send() {
       await write([1]);
       for(let plane=0;plane<2;plane++) {
         for(let i=0;i<data[plane].length;i+=18) {
-          say('Sending photo… '+Math.floor(50*(plane+i/data[plane].length))+'%');
+          say((mode===3?'Sending text… ':'Sending photo… ')+Math.floor(50*(plane+i/data[plane].length))+'%');
           await write([0x30,plane|(i===0?2:0),...data[plane].subarray(i,i+18)]);
         }
       }
@@ -344,7 +454,7 @@ $('connect').onclick=connect;
 $('send').onclick=send;
 now();
 choose(mode);
-setInterval(()=>{if(live&&mode&&!busy&&!document.hidden)now()},30000);
+setInterval(()=>{if(live&&scheduled()&&!busy&&!document.hidden)now()},30000);
 document.addEventListener('visibilitychange',()=>{if(live&&!document.hidden)now()});
 const imports={wasi_snapshot_preview1:{random_get(ptr,n){
   crypto.getRandomValues(new Uint8Array(wasm.memory.buffer,ptr,n));

@@ -131,6 +131,58 @@ const {pathToFileURL}=require('url'),assert=require('node:assert/strict');
  assert.equal(await page.textContent('#power'),'Battery —');
  assert.equal(await page.textContent('#co2'),'—');
  }
+ await page.click('[data-mode="3"]');
+ assert.equal(await page.textContent('#send'),'Send Text');
+ assert.ok(await page.isHidden('#airrow') && await page.isHidden('#dates'));
+ await page.fill('#copyText','');
+ assert.ok(await page.isDisabled('#save'));
+ await page.fill('#copyText','Paper\n墨水屏');
+ await page.fill('#fontPx','36');
+ await page.selectOption('#face','serif');
+ await page.selectOption('#foreground','2');
+ assert.ok(await page.isEnabled('#save'));
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ const sample=await page.evaluate(()=>{
+   const pix=pen.getImageData(0,0,W,H).data;
+   const colors=new Set();
+   for(let i=0;i<pix.length;i+=4) colors.add(pix.slice(i,i+4).join(','));
+   return [...colors].sort();
+ });
+ assert.deepEqual(sample,['194,32,24,255','255,255,255,255']);
+ await page.locator('#view').scrollIntoViewIfNeeded();
+ const rect=await page.locator('#view').boundingBox();
+ const left=Number(await page.inputValue('#leftPx'));
+ await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+ await page.mouse.down();await page.mouse.move(rect.x+rect.width/2+rect.width*10/296,rect.y+rect.height/2);await page.mouse.up();
+ assert.equal(Number(await page.inputValue('#leftPx')),left+10);
+ await page.click('#centerText');
+ assert.equal(Number(await page.inputValue('#leftPx')),left);
+ await page.fill('#fontPx','128');
+ assert.ok(await page.isDisabled('#save'));
+ await page.fill('#fontPx','36');
+ await page.selectOption('#foreground','0');
+ assert.equal(await page.inputValue('#background'),'1');
+ await page.selectOption('#background','0');
+ await page.selectOption('#foreground','2');
+ await page.fill('#copyText','Slow down.\nTake a breath.');
+ await page.screenshot({path:'.build/text'+width+'.png',fullPage:true});
+ if(width===1280){
+   await page.click('#connect');
+   await page.evaluate(()=>writes.length=0);
+   await page.click('#send');
+   assert.ok(await page.evaluate(()=>{
+     const expected=planes(pen.getImageData(0,0,W,H).data);
+     return writes[0][0]===1 && writes.at(-1)[0]===5 && expected.every((bytes,p)=>{
+       const sent=writes.filter(w=>w[0]===48&&(w[1]&1)===p).flatMap(w=>w.slice(2));
+       return sent.length===4736 && bytes.every((b,i)=>b===sent[i]);
+     });
+   }));
+   const png=page.waitForEvent('download');await page.click('#save');
+   assert.equal((await png).suggestedFilename(),'ink-text.png');
+   await page.click('#connect');
+ }
+ await page.click('[data-mode="2"]');
+ assert.ok(await page.isVisible('#airrow'));
  assert.ok(!/[\u4e00-\u9fff]/.test(await page.innerText('body')));
  await page.click('#theme');
  await page.reload();
