@@ -23,3 +23,17 @@ for public in (True,False):
     raw=subprocess.check_output(cmd,stderr=subprocess.DEVNULL)
     name='PaperPublic' if public else 'PaperPrivate'
     (d/(name+'.h')).write_text('static const unsigned char '+name+'[]={'+','.join(map(str,raw))+'};\n')
+
+# One private Apple Home setup card per installation. Keep it across rebuilds.
+import string
+card=d/'homekit.txt'
+if not card.exists():
+    while True:
+        code=f'{secrets.randbelow(100000000):08d}'
+        if len(set(code))>1 and code not in ('12345678','87654321'): break
+    tag=''.join(secrets.choice(string.ascii_uppercase+string.digits) for _ in range(4))
+    with card.open('x') as f: f.write(code+' '+tag+'\n')
+code,tag=card.read_text().split()
+assert len(code)==8 and code.isdigit() and len(set(code))>1 and code not in ('12345678','87654321')
+assert len(tag)==4 and all(c in string.ascii_uppercase+string.digits for c in tag)
+(d/'PaperHomeKey.h').write_text(f'#define PAPER_PIN "{code}"\n#define PAPER_ID "{tag}"\n')

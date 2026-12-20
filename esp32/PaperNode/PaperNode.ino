@@ -14,20 +14,11 @@
 #include <esp_sleep.h>
 #include <esp_http_client.h>
 #include <esp_crt_bundle.h>
-#include "BTHomeFrame.h"
+#include "PaperHome.h"
 #include "CityInitials.h"
-#include <nimble/nimble_port.h>
-#include <nimble/nimble_port_freertos.h>
-#include <host/ble_hs.h>
-#include <host/ble_gap.h>
 #include <mbedtls/gcm.h>
 #include <esp_timer.h>
 #include <esp_sntp.h>
-#include <atomic>
-
-// Direct NimBLE calls bypass the Arduino BLE library's memory reservation.
-extern "C" bool bleInUse(void) { return true; }
-
 constexpr gpio_num_t EN_VOC=GPIO_NUM_2, WAKE=GPIO_NUM_4;
 constexpr int TX_LINK=5;
 static uint8_t request[BR_LIMIT+7],reply[BR_REPLY],plain[BR_LIMIT+1];
@@ -61,6 +52,8 @@ static bool unpack(const uint8_t *p,size_t n,JsonDocument &doc,bool legacy=false
   if(error) return false;
   auto bad=deserializeJson(doc,(const char*)plain,n-28);
   memset(plain,0,sizeof plain);
+  if(!legacy && !bad && doc["switchOnly"].as<bool>())
+    return doc["v"]==1 && doc["rev"].is<uint64_t>() && doc["hk"].is<bool>() && doc["ssid"].isNull();
   return !bad && doc["v"]==1 && doc["rev"].is<uint64_t>() &&
     doc["ssid"].is<const char*>() && strlen(doc["ssid"].as<const char*>())<=32 &&
     strlen(doc["pass"]|"")<=63 && abs(doc["tz"]|0)<=840 &&
@@ -133,7 +126,18 @@ static bool settings(bool save,unsigned len){
   if(!save) return true;
   JsonDocument next;
   if(!importProfile(request+5,len,next) || next["rev"].as<uint64_t>()<=(config["rev"]|uint64_t(0))) return false;
-  if(prefs.putBytes("profile",request+5,len)!=len) return false;
+  if(next["switchOnly"].as<bool>()){
+    if(!next["hk"].is<bool>() || !strlen(config["ssid"]|"")) return false;
+    JsonDocument merged=config;
+    merged["hk"]=next["hk"].as<bool>();
+    merged["rev"]=next["rev"].as<uint64_t>();
+    next=merged;
+  } else next["hk"]=strlen(next["ssid"]|"") && config["hk"].as<bool>();
+  len=measureJson(next)+28;
+  if(len>BR_LIMIT || serializeJson(next,plain,sizeof plain)!=len-28) return false;
+  bool sealed=sealProfile(request+5,len);
+  mbedtls_platform_zeroize(plain,sizeof plain);
+  if(!sealed || prefs.putBytes("profile",request+5,len)!=len) return false;
   config=next;
   weather=255; forecastTime=0;
   return true;
@@ -245,41 +249,22 @@ static void forecast(){
   out10=lroundf(t*10);
   forecastTime=now;
 }
-static std::atomic<bool> synced(false);
-static void runHost(void*) {
-  nimble_port_run();
-  nimble_port_freertos_deinit();
-}
-static bool advertiseAir(const air_t &a){
-  if(nimble_port_init()!=ESP_OK) return false;
-  ble_hs_cfg.sync_cb=[](){synced=true;};
-  nimble_port_freertos_init(runHost);
-  uint32_t until=millis()+1300;
-  while(!synced && before(until)) delay(5);
-  uint8_t address;
-  if(!synced || ble_hs_id_infer_auto(0,&address)) return false;
-  uint8_t payload[31];
-  buildAdvertisement(payload,a,(uint8_t)wakeCount,(uint16_t)(ESP.getEfuseMac()>>32));
-  if(ble_gap_adv_set_data(payload,sizeof payload)) return false;
-  ble_gap_adv_params params={};
-  params.conn_mode=BLE_GAP_CONN_MODE_NON;
-  params.disc_mode=BLE_GAP_DISC_MODE_GEN;
-  params.itvl_min=160; params.itvl_max=192; // 100–120 ms
-  return ble_gap_adv_start(address,nullptr,3200,&params,nullptr,nullptr)==0;
+static bool homeEnabled(){
+  return config["hk"].as<bool>() && strlen(config["ssid"]|"");
 }
 static void measure(bool air){
   auto &flags=reply[3];
   bool wifi=strlen(config["ssid"]|"")>0;
   bool ntp=wifi && config["ntp"].as<bool>();
   if(wifi) flags|=BR_NET_ENABLED;
-  flags|=BR_HA_ENABLED;
+  if(PaperHome::active) flags|=BR_HOME_ENABLED;
   if(ntp) flags|=BR_NTP_ENABLED;
   if(air){
     Serial1.begin(9600,SERIAL_8N1,0,-1);
     gpio_set_pull_mode(GPIO_NUM_0,GPIO_FLOATING);
     gpio_set_level(EN_VOC,0);
   }
-  if(wifi){
+  if(wifi && !PaperHome::active){
     WiFi.persistent(false); WiFi.mode(WIFI_STA);
     WiFi.begin(config["ssid"].as<const char*>(),config["pass"]|"");
   }
@@ -295,14 +280,17 @@ static void measure(bool air){
     Serial1.end();pinMode(0,INPUT);gpio_set_level(EN_VOC,1);
     if(frames>=2) flags|=BR_AIR;
     else reply[2]=7;
-    // Advertise even if the access point is absent. Do not wait for NTP.
-    if((flags&BR_AIR) && advertiseAir(voc_decode(reply+4))) flags|=BR_HA;
+    PaperHome::publish(frames>=2?voc_decode(reply+4):air_t{});
   }
   if(!wifi) return;
   end=millis()+(air?3400:7500);
   while(WiFi.status()!=WL_CONNECTED && before(end)) delay(40);
   if(WiFi.status()==WL_CONNECTED){
     flags|=BR_WIFI;
+    if(PaperHome::active){
+      auto state=homeSpan.getStatus().first;
+      if(state==HS_PAIRING_NEEDED || state==HS_PAIRED || state==HS_CONNECTED) flags|=BR_HOME;
+    }
     if(ntp || config["wx"].as<bool>()){
       configTime(0,0,"ntp.aliyun.com","pool.ntp.org");
       end=millis()+2400;
@@ -310,7 +298,7 @@ static void measure(bool air){
     }
     if(before(deadline)) forecast();
   }
-  WiFi.mode(WIFI_OFF);
+  if(!PaperHome::active) WiFi.mode(WIFI_OFF);
   time_t now=time(nullptr);
   if(ntp && now>=1738368000){
     uint32_t local=now+(config["tz"]|0)*60;
@@ -333,6 +321,11 @@ void setup(){
   Serial0.begin(9600,SERIAL_8N1,WAKE,TX_LINK);
   gpio_pullup_en(WAKE);
   Serial0.setTimeout(1600);
+  settings(false,0);
+  if(homeEnabled()) PaperHome::begin(config["ssid"].as<const char*>(),config["pass"]|"");
+}
+static void serve(){
+  memset(reply,0,sizeof reply);
   uint32_t end=millis()+3300;
   bool got=false;
   while(before(end)){
@@ -343,33 +336,40 @@ void setup(){
     }
     if(got) break;
   }
-  if(!got) finish();
+  if(!got) return;
   request[0]=BR_REQ;
-  if(Serial0.readBytes(request+1,4)!=4) finish();
+  if(Serial0.readBytes(request+1,4)!=4) return;
   unsigned n=request[3]+256u*request[4];
-  if(n>BR_LIMIT || Serial0.readBytes(request+5,n+2)!=n+2 || bridge_crc(request,n+7)) finish();
+  if(n>BR_LIMIT || Serial0.readBytes(request+5,n+2)!=n+2 || bridge_crc(request,n+7)) return;
   reply[0]=BR_RESP;reply[1]=request[1];reply[22]=255;
   // Bound network failures, including a stuck DNS or TLS operation.
   esp_timer_handle_t guard;
   esp_timer_create_args_t timer={};
-  timer.callback=[](void*){finish();};
+  timer.callback=[](void*){if(PaperHome::active) ESP.restart(); else finish();};
   timer.name="awake-limit";
   ESP_ERROR_CHECK(esp_timer_create(&timer,&guard));
   ESP_ERROR_CHECK(esp_timer_start_once(guard,23500000));
   deadline=millis()+18500;
   if(request[2]==BR_SAVE && n){
-    if(settings(true,n)) reply[3]=BR_STORED; else reply[2]=8;
+    if(settings(true,n)) reply[3]=BR_STORED | (homeEnabled()?BR_HOME_ENABLED:0);
+    else reply[2]=8;
   } else if((request[2]==BR_SAMPLE || request[2]==BR_WEATHER) && !n){
-    settings(false,0); measure(request[2]==BR_SAMPLE);
+    measure(request[2]==BR_SAMPLE);
   } else reply[2]=9;
   bridge_seal(reply,BR_REPLY-2);
-  // Finish the burst before ACK so the next wake pulse cannot be lost.
-  if(reply[3]&BR_HA){
-    const uint32_t until=millis()+3400;
-    while(ble_gap_adv_active() && before(until)) delay(20);
-  }
   Serial0.write(reply,sizeof reply); Serial0.flush();
   esp_timer_stop(guard);
-  finish();
+  esp_timer_delete(guard);
+  if(reply[3]&BR_STORED){delay(80); ESP.restart();}
 }
-void loop(){}
+void loop(){
+  if(!PaperHome::active){serve();finish();return;}
+  // The nRF holds RX low for 80 ms before it starts listening for READY.
+  if(!gpio_get_level(WAKE)){
+    uint32_t end=millis()+200;
+    while(!gpio_get_level(WAKE) && before(end)) delay(2);
+    while(Serial0.available()) Serial0.read();
+    if(gpio_get_level(WAKE)) serve();
+  }
+  delay(5);
+}

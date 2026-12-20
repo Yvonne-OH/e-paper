@@ -20,9 +20,19 @@ function nodeControls(){
  }
  $('forecast').title=ageNote;
  wasm?.setLinks(linkBits|(connected?16:0),-1,0,0,0);
- $('pairMac').disabled=$('sampleNow').disabled=$('saveNode').disabled=pairing || busy || !channel || !compatible || !nodeSupported;
+ $('homeToggle').disabled=$('pairMac').disabled=$('sampleNow').disabled=$('saveNode').disabled=pairing || busy || !channel || !compatible || !nodeSupported;
+}
+let homeOn=false;
+function showHome(on,label){
+ homeOn=on;
+ $('homeToggle').checked=on;
+ $('homeState').textContent=label;
+ $('homeHelp').hidden=!on;
+ $('homeCard').hidden=!on || location.protocol!=='file:';
 }
 function resetNode(){
+ showHome(false,'Off by default');
+ $('homeNote').textContent='Save Wi-Fi first. This switch preserves your network settings.';
  nodeSupported=false;
  linkBits=0; daily=weatherNow=ageNote='';
  $('uartLink').textContent='Not checked';
@@ -58,7 +68,11 @@ function nodeMessage(v){
  if(flags&32) info.push(flags&1?'Wi-Fi connected':'Wi-Fi failed');
  if((op===1 || op===3) && !code && !(flags&32)) info.push('Wi-Fi not configured');
  if(flags&128) info.push(flags&2?'Clock synchronized':'Time unavailable');
- if(flags&64) info.push(flags&4?'BTHome broadcast sent':'BTHome unavailable');
+ if((op===2 && flags&16) || ((op===1 || op===3 || op===0) && (flags&104))){
+   const on=!!(flags&64);
+   showHome(on,!on?'Off':flags&16?'Starting…':flags&4?'Online':'Waiting for Wi-Fi');
+   if(on && !(flags&16)) info.push(flags&4?'HomeKit online':'HomeKit starting');
+ }
  if(v2 && v.getUint8(18)===255 && flags&1) info.push('Weather unavailable. Check the city or try Device IP.');
  if(sky<100) info.push('Outside '+(v.getInt16(6,true)/10).toFixed(1)+' °C · WMO '+sky);
  if(code!==5 && code!==6){
@@ -182,7 +196,11 @@ async function profilePackets(){
   }
 
  }
- const pub=await pairingKey(source,$('profileState'));
+ return encryptSettings(p,source,$('profileState'));
+}
+async function encryptSettings(p,source,note){
+ const enc=new TextEncoder();
+ const pub=await pairingKey(source,note);
  const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']);
  const wrapped=await crypto.subtle.wrapKey('raw',key,pub,'RSA-OAEP');
  const iv=crypto.getRandomValues(new Uint8Array(12));
@@ -209,5 +227,23 @@ $('nodeForm').onsubmit=async e=>{
   note.textContent=$('clearNet').checked?'Network settings cleared.':'Saved. Choose Request readings to test the connection.';
   $('clearNet').checked=false; updateLocation();
  }catch(e){note.textContent=e.message}
+ finally{pairing=false;busy=false;controls()}
+};
+
+$('homeToggle').onchange=async()=>{
+ const on=$('homeToggle').checked, previous=homeOn, note=$('homeNote');
+ $('homeToggle').checked=previous;
+ if(pairing || busy || !channel || !nodeSupported) return;
+ if(on && !confirm('External power required. HomeKit increases power consumption and keeps Wi-Fi on. Is Paper plugged into continuous external power?')) return;
+ pairing=true;busy=true;controls();
+ try{
+   note.textContent='Saving HomeKit setting…';
+   const packets=await encryptSettings({v:1,rev:Date.now(),switchOnly:true,hk:on},channel,note);
+   busy=false;
+   if(!channel || !nodeSupported) throw Error('Reconnect to Paper.');
+   await exchange(2,packets);
+   if(homeOn!==on) throw Error('Setting not confirmed. Request readings to check.');
+   note.textContent=on?'Enabled. Keep external power connected. Wait 10 seconds, then request readings.':'Disabled. Deep sleep restored between requests.';
+ }catch(e){note.textContent=e.message+' Check saved Wi-Fi and request readings.'}
  finally{pairing=false;busy=false;controls()}
 };

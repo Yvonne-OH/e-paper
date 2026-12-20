@@ -107,14 +107,16 @@
  </section>
 </main>
 <details id="node">
- <summary>Home Assistant · BTHome</summary>
- <div class="haSetup">
-  <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=bthome" target="_blank" rel="noopener noreferrer"><img width="164" height="164" src="bthome.png" alt="Open BTHome setup in Home Assistant"><span>Open BTHome ↗</span></a>
-  <div><b>Scan to open Home Assistant</b>
-   <p>Enable Bluetooth in Home Assistant. Choose Request readings here, then select Paper-XXXX in Devices &amp; services. The QR code opens setup and contains no credentials.</p>
-   <div class="nodeActions"><button id="sampleNow" disabled>Request readings</button><span id="nodeState" role="status">Connect to Paper first.</span></div>
-   <p>Each sample broadcasts temperature, humidity and TVOC in the clear for 3.2 seconds. No Wi-Fi or key required. eCO₂ and HCHO stay on Paper.</p>
+ <summary>Apple Home · HomeKit</summary>
+ <div class="homeSetup">
+  <label><span>HomeKit <small id="homeState">Off by default</small></span><input type="checkbox" role="switch" aria-label="HomeKit" aria-describedby="homePower" id="homeToggle" disabled></label>
+  <p id="homePower"><strong>External power required.</strong> HomeKit keeps Wi-Fi on and increases power consumption. Keep Paper plugged in while enabled.</p>
+  <p id="homeNote" role="status">Save Wi-Fi first. This switch preserves your network settings.</p>
+  <div id="homeHelp" hidden>
+    <p>On the same Wi-Fi, open Home on iPhone → + → Add Accessory. Scan your private setup card. Keep air quality enabled for fresh readings.</p>
+    <a id="homeCard" href="../.build/AppleHome.png" target="_blank" rel="noopener" hidden>Open private pairing QR ↗</a>
   </div>
+  <div class="nodeActions"><button id="sampleNow" disabled>Request readings</button><span id="nodeState" role="status">Connect to Paper first.</span></div>
  </div>
  <details id="optionalNet"><summary>Optional · Wi-Fi, time &amp; weather</summary>
  <div class="nodeActions" style="margin-top:16px"><button type="button" id="pairMac" class="primary" disabled>Pair Mac</button><span id="pairState" role="status">Pair before saving Wi-Fi settings. No network changes.</span></div>
