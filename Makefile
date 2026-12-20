@@ -50,3 +50,5 @@ check: .build/preview
 	.build/clock_check
 	cc $(INK_FLAGS) -IEPD -DHINK_029_ONLY tools/voc_check.c -o .build/voc_check
 	.build/voc_check
+	c++ -std=c++11 -IGUI -Iesp32/PaperNode tools/bthome_check.cpp -o .build/bthome_check
+	.build/bthome_check

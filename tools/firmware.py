@@ -3,14 +3,14 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 import os
 import subprocess
-import struct
+import struct, ast, re
 
 target = ET.parse('Keil/EPD-nRF52.uvprojx').find(".//Target[TargetName='nRF52811_xxAA']")
 settings = target.find('.//Cads/VariousControls')
 defines = settings.findtext('Define').split()
 defines.remove('DEVELOP_IN_NRF52840')
 defines.remove('CONFIG_GPIO_AS_PINRESET')  # Do not program reset pins in UICR.
-defines += ['HINK_029_ONLY', '__STARTUP_CLEAR_BSS']
+defines += ['NRF_SDH_BLE_SERVICE_CHANGED=1', 'HINK_029_ONLY', '__STARTUP_CLEAR_BSS']
 def path(p):
     return os.path.normpath('Keil/' + p.replace('\\','/'))
 
@@ -26,13 +26,25 @@ sources.append(mdk + '/gcc_startup_nrf52811.S')
 prefix = os.environ.get('ARM_PREFIX', '.build/arm/bin/arm-none-eabi-')
 out = '.build/ink029'
 Path('.build').mkdir(exist_ok=True)
+# The HINK layouts only use ASCII. Keep the original U8g2 glyphs and append
+# an empty Unicode lookup table instead of linking 3 KiB of unused lunar text.
+font=Path("GUI/fonts.c").read_text()
+begin=font.index("const uint8_t u8g2_font_wqy9_t_lunar")
+end=font.index('";',begin)+2
+data=b"".join(ast.literal_eval("b"+s) for s in re.findall(r'"(?:[^"\\]|\\.)*"',font[font.index("=",begin):end]))
+stop=23+int.from_bytes(data[21:23],"big")
+assert 1000<stop<1200
+subset=bytes([95])+data[1:stop]+bytes([0,4,255,255,0,0])
+Path(".build/fonts.c").write_text(font[:begin]+"const uint8_t u8g2_font_wqy9_t_lunar[]={"+",".join(map(str,subset))+"};"+font[end:])
+sources[sources.index("GUI/fonts.c")]=".build/fonts.c"
 # Reuse the SDK observer sections, narrowing flash to the application partition.
 ld = Path('SDK/17.1.0_ddde560/gcc_nrf52.ld').read_text()
 region = 'ORIGIN = 0x19000, LENGTH = 0x17000'
 if ld.count(region) != 1:
     raise ValueError('Review the new SDK flash layout before building')
 Path(out+'.ld').write_text(ld.replace(region, 'ORIGIN = 0x19000, LENGTH = 0xd000'))
-flags = ['-mcpu=cortex-m4', '-mthumb', '-mfloat-abi=soft', '-std=gnu11',
+subprocess.run(['python3','esp32/make_key.py'],check=True)
+flags = ['-I.build','-mcpu=cortex-m4', '-mthumb', '-mfloat-abi=soft', '-std=gnu11',
          '-Os', '-ffunction-sections', '-fdata-sections', '-fno-strict-aliasing',
          '-fshort-enums', '-fno-builtin', '-fno-common', '-flto', '-g',
          '--specs=nano.specs', '--specs=nosys.specs', '-L'+mdk, '-T'+out+'.ld',

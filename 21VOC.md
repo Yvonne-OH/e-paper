@@ -1,5 +1,7 @@
 # Paper · 21VOC 空气时钟
 
+> **新增 [ESP32-C3 按需唤醒与 Home Assistant](esp32/PaperLink.md)**。以下持续供电和直连说明适用于原版硬件。
+
 [英文控制页](html/index.html) · [构建与板级说明](START.md) · [手机预览](docs/ink/mobile.png)
 
 ![时间优先的空气时钟，实测数据渲染](docs/ink/live-clock.png)

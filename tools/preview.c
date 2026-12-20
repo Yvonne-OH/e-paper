@@ -4,6 +4,20 @@
 
 static air_t air;
 static bool plain_clock;
+static int out10, weather, city;
+static uint8_t links;
+static int8_t days[9];
+#ifdef __wasm__
+__attribute__((export_name("setLinks")))
+#endif
+void setLinks(int state,int i,int code,int lo,int hi){
+    links=state;
+    if((unsigned)i<3){days[3*i]=code;days[3*i+1]=lo;days[3*i+2]=hi;}
+}
+#ifdef __wasm__
+__attribute__((export_name("setWeather")))
+#endif
+void setWeather(int t,int code,int tag){city=tag;out10=t;weather=code>=0 && code<100?code+1:0;}
 #ifdef __wasm__
 __attribute__((export_name("setAir")))
 #endif
@@ -27,7 +41,7 @@ static void page(void* unused, uint8_t* black, uint8_t* red, uint16_t x, uint16_
 }
 
 uint8_t* render(uint32_t local_epoch, int mode, int week, int mv) {
-    gui_data_t data = {.air=air,.plain_clock=plain_clock,.width = 128, .height = 296, .color = 2, .mode = mode,
+    gui_data_t data = {.city={city&255,city>>8,0},.links=links,.days=days,.weather=weather,.out10=out10,.air=air,.plain_clock=plain_clock,.width = 128, .height = 296, .color = 2, .mode = mode,
                        .timestamp = local_epoch, .week_start = week, .voltage = mv};
     DrawGUI(&data, page, NULL);
     return pixels;

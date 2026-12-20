@@ -27,6 +27,16 @@
 #ifdef HINK_029_ONLY
 #include "AirLed.h"
 #include "AirSchedule.h"
+#include "PaperPublic.h"
+#include "fds.h"
+static char passcode[7];
+static ble_gap_enc_key_t incoming;
+static union { ble_gap_enc_key_t key; uint32_t words[7]; } bond;
+static ble_gatts_char_handles_t auth_handles;
+void bridge_disconnect(void);
+extern uint8_t outdoor[15],links;
+void bridge_sample(ble_epd_t*,bool);
+void bridge_write(ble_epd_t*,const uint8_t*,unsigned);
 #define EPD_CFG_52811 {0x14, 0x13, 0x06, 0x05, 0x04, 0x03, 0x02, HINK_029_BWR, 0xFF, 0xFF, 0x07}
 #else
 #define EPD_CFG_52811 {0x14, 0x13, 0x06, 0x05, 0x04, 0x03, 0x02, 0x02, 0xFF, 0x12, 0x07}
@@ -101,7 +111,24 @@ static void epd_gui_update(void* p_event_data, uint16_t event_size) {
     ble_epd_t* p_epd = event->p_epd;
 
 #ifdef HINK_029_ONLY
+    char pin[7];
+    memcpy(pin,passcode,sizeof pin);
     const bool enabled=air_enabled(&p_epd->config);
+    bool security_redraw=event->timestamp==0xffffffffu;
+    if(security_redraw) event->timestamp=timestamp();
+    if(!security_redraw && !pin[0] && p_epd->config.display_mode!=MODE_PICTURE){
+    if(enabled && air_refresh(&p_epd->config,event->timestamp,air_sampled_at) &&
+       (air_period(&p_epd->config) || !ink_previous_clock || event->timestamp/60%5==0 || event->timestamp/60%5==3)) {
+        bridge_sample(p_epd,true);
+        event->timestamp=timestamp();
+        air_sampled_at=event->timestamp;
+        displayed_air=voc_read();
+    } else if(!enabled && (!air_sampled_at || (outdoor[12] && event->timestamp/3600!=air_sampled_at/3600))){
+        bridge_sample(p_epd,false);
+        event->timestamp=timestamp();
+        air_sampled_at=event->timestamp;
+    }
+    }
 #endif
     EPD_GPIO_Init();
     epd_model_t* epd = epd_init((epd_model_id_t)p_epd->config.model_id);
@@ -114,8 +141,14 @@ static void epd_gui_update(void* p_event_data, uint16_t event_size) {
         .week_start = p_epd->config.week_start,
         .temperature = epd->drv->read_temp(epd),
 #ifdef HINK_029_ONLY
+        .pin=pin,
         .voltage = ink_sample(),
         .plain_clock = !enabled,
+        .links=links|(p_epd->conn_handle!=BLE_CONN_HANDLE_INVALID?16:0),
+        .city={(char)outdoor[13],(char)outdoor[14],0},
+        .days=(const int8_t*)(outdoor+3),
+        .weather=outdoor[2]<100?outdoor[2]+1:0,
+        .out10=(int16_t)(outdoor[0]|outdoor[1]<<8),
 #else
         .voltage = EPD_ReadVoltage(),
 #endif
@@ -130,7 +163,7 @@ static void epd_gui_update(void* p_event_data, uint16_t event_size) {
     ink_previous_clock = 0;
     ink_temperature = data.temperature;
     ink_result_t result = INK_FULL;
-    if (!ink_disable_partial && data.mode == MODE_CLOCK &&
+    if (!security_redraw && !pin[0] && !ink_disable_partial && data.mode == MODE_CLOCK &&
         ink_partial_due(previous, data.timestamp, data.temperature)) {
         result = SSD16xx_ClockPartial(epd, previous / 60 % 10, data.timestamp / 60 % 10, data.plain_clock);
         if (result == INK_PARTIAL) {
@@ -142,18 +175,13 @@ static void epd_gui_update(void* p_event_data, uint16_t event_size) {
         }
     }
     if (result != INK_PARTIAL) {
-        if(enabled && air_refresh(&p_epd->config,data.timestamp,air_sampled_at)) {
-            for (unsigned i=0;i<80 && !voc_read().valid;i++) nrf_delay_ms(20);
-            displayed_air=voc_read();
-            air_sampled_at=data.timestamp;
-        }
         if(enabled) data.air=displayed_air;
         DrawGUI(&data, (buffer_callback)epd->drv->write_image, epd);
         epd->drv->refresh(epd);
         ink_full_count++;
     }
     ink_last_result = result;
-    if (data.mode == MODE_CLOCK && !epd->drv->read_busy(epd)) ink_previous_clock = data.timestamp;
+    if (!pin[0] && data.mode == MODE_CLOCK && !epd->drv->read_busy(epd)) ink_previous_clock = data.timestamp;
 #else
     DrawGUI(&data, (buffer_callback)epd->drv->write_image, epd);
     epd->drv->refresh(epd);
@@ -164,6 +192,57 @@ static void epd_gui_update(void* p_event_data, uint16_t event_size) {
 
     app_feed_wdt();
 }
+
+#ifdef HINK_029_ONLY
+// One trusted central. Keep its authenticated peripheral key in a separate FDS record.
+static void bond_record(bool save){
+    fds_record_desc_t desc;
+    fds_find_token_t token={0};
+    bool found=fds_record_find(0,0x0292,&desc,&token)==NRF_SUCCESS;
+    if(save){
+        fds_record_t record={.file_id=0,.key=0x0292,.data={.p_data=&bond,.length_words=sizeof bond/4}};
+        if(found) (void)fds_record_update(&desc,&record);
+        else (void)fds_record_write(&desc,&record);
+    } else if(found){
+        fds_flash_record_t r;
+        if(fds_record_open(&desc,&r)==NRF_SUCCESS){
+            if(r.p_header->length_words==sizeof bond/4) memcpy(&bond,r.p_data,sizeof bond);
+            fds_record_close(&desc);
+        }
+    }
+}
+void paper_security(ble_epd_t* epd,ble_gap_evt_t *ev,uint16_t id){
+    uint16_t h=ev->conn_handle;
+    if(id==BLE_GAP_EVT_SEC_PARAMS_REQUEST){
+        ble_gap_sec_params_t sec={.bond=1,.mitm=1,.io_caps=BLE_GAP_IO_CAPS_DISPLAY_ONLY,
+            .min_key_size=16,.max_key_size=16,.kdist_own={.enc=1}};
+        ble_gap_sec_keyset_t keys={.keys_own={.p_enc_key=&incoming}};
+        memset(&incoming,0,sizeof incoming);
+        sd_ble_gap_sec_params_reply(h,BLE_GAP_SEC_STATUS_SUCCESS,&sec,&keys);
+        return;
+    }
+    if(id==BLE_GAP_EVT_SEC_INFO_REQUEST){
+        bool ok=bond.key.enc_info.auth && !memcmp(&bond.key.master_id,&ev->params.sec_info_request.master_id,sizeof bond.key.master_id);
+        sd_ble_gap_sec_info_reply(h,ok?&bond.key.enc_info:NULL,NULL,NULL);
+        return;
+    }
+    if(id==BLE_GAP_EVT_DISCONNECTED) bridge_disconnect();
+    if(id==BLE_GAP_EVT_PASSKEY_DISPLAY){
+        memcpy(passcode,ev->params.passkey_display.passkey,6);
+    } else {
+        if(id==BLE_GAP_EVT_AUTH_STATUS && !ev->params.auth_status.auth_status &&
+           ev->params.auth_status.bonded && incoming.enc_info.auth && incoming.enc_info.ltk_len==16){
+            bond.key=incoming;
+            bond_record(true);
+        }
+        if(!passcode[0]) return;
+        memset(passcode,0,sizeof passcode);
+    }
+    ink_previous_clock=0;
+    epd_gui_update_event_t event={epd,0xffffffffu};
+    app_sched_event_put(&event,sizeof event,epd_gui_update);
+}
+#endif
 
 /**@brief Function for handling the @ref BLE_GAP_EVT_CONNECTED event from the S110 SoftDevice.
  *
@@ -182,6 +261,7 @@ static void on_connect(ble_epd_t* p_epd, ble_evt_t* p_ble_evt) {
  */
 static void on_disconnect(ble_epd_t* p_epd, ble_evt_t* p_ble_evt) {
     UNUSED_PARAMETER(p_ble_evt);
+    p_epd->is_notification_enabled=false;
     p_epd->conn_handle = BLE_CONN_HANDLE_INVALID;
     if (p_epd->epd) {
         p_epd->epd->drv->sleep(p_epd->epd);
@@ -218,6 +298,10 @@ static void epd_service_on_write(ble_epd_t* p_epd, uint8_t* p_data, uint16_t len
     if (p_data == NULL || length <= 0) return;
 
 #ifdef HINK_029_ONLY
+    if(p_data[0]>=0x42 && p_data[0]<=0x44) {
+        bridge_write(p_epd,p_data,length);
+        return;
+    }
     // A transfer or explicit sync may replace the reference image.
     ink_previous_clock = 0;
 #endif
@@ -473,7 +557,16 @@ static uint32_t epd_service_init(ble_epd_t* p_epd) {
     add_char_params.char_props.read = 1;
     add_char_params.read_access = SEC_OPEN;
 
-    return characteristic_add(p_epd->service_handle, &add_char_params, &p_epd->app_ver_handles);
+    VERIFY_SUCCESS(characteristic_add(p_epd->service_handle, &add_char_params, &p_epd->app_ver_handles));
+#ifdef HINK_029_ONLY
+    add_char_params.uuid=4;
+    add_char_params.max_len=add_char_params.init_len=sizeof PaperPublic;
+    add_char_params.p_init_value=(uint8_t*)PaperPublic;
+    add_char_params.read_access=SEC_MITM;
+    return characteristic_add(p_epd->service_handle,&add_char_params,&auth_handles);
+#else
+    return NRF_SUCCESS;
+#endif
 }
 
 void ble_epd_sleep_prepare(ble_epd_t* p_epd) {
@@ -495,6 +588,9 @@ uint32_t ble_epd_init(ble_epd_t* p_epd) {
 
     epd_config_init(&p_epd->config);
     epd_config_read(&p_epd->config);
+#ifdef HINK_029_ONLY
+    bond_record(false);
+#endif
 
     // write default config
     bool fresh=epd_config_empty(&p_epd->config);
@@ -547,10 +643,11 @@ uint32_t ble_epd_string_send(ble_epd_t* p_epd, uint8_t* p_string, uint16_t lengt
 
 void ble_epd_on_timer(ble_epd_t* p_epd, uint32_t timestamp, bool force_update) {
 #ifdef HINK_029_ONLY
+    if(passcode[0]) return;
     // Until time sync, keep the setup prompt without redrawing it every minute.
     if (!force_update && timestamp < 1738368000u) return;  // 2025-02-01, same as Ink029
     if(force_update) air_sampled_at=0;
-    bool day_due=p_epd->config.display_mode==MODE_CALENDAR && calendar_due(&p_epd->config,timestamp);
+    bool day_due=p_epd->config.display_mode==MODE_CALENDAR && (calendar_due(&p_epd->config,timestamp) || (!air_enabled(&p_epd->config) && outdoor[12] && timestamp%3600==0));
 #else
     bool day_due=p_epd->config.display_mode==MODE_CALENDAR && timestamp%86400==0;
 #endif

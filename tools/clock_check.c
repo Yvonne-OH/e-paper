@@ -6,6 +6,8 @@
 uint8_t* render(uint32_t local_epoch, int mode, int week, int mv);
 
 unsigned setAir(int,int,int,int,int,int);
+void setWeather(int,int,int);
+void setLinks(int,int,int,int,int);
 static void check(bool plain) {
     setAir(plain?-1:1,4,0,358,271,331);
     const uint32_t start = 1797379200u; // 2026-12-16 00:00
@@ -71,4 +73,9 @@ static void check(bool plain) {
     printf("24h clock: %d full, %d partial, all frames identical, midnight OK\n",full,partial);
 }
 
-int main(void) { check(false); check(true); }
+int main(void) {
+    check(false); check(true);
+    setWeather(-39,0,0x4a42);
+    setLinks(31,0,0,-8,2);
+    check(false); check(true);
+}

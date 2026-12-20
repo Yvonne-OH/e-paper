@@ -22,6 +22,12 @@ typedef struct {
     char ssid[20];
     air_t air;
     bool plain_clock;
+    uint8_t weather; // WMO code + 1, zero when unavailable
+    int16_t out10;
+    char city[3];
+    uint8_t links;
+    const int8_t* days;
+    const char* pin;
 } gui_data_t;
 
 enum { INK_CELL_W = 42, INK_CELL_H = 80, INK_UNIT_X = 171, INK_CELL_Y = 24,

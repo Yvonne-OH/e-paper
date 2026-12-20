@@ -1,9 +1,21 @@
 #include "AirLed.h"
+#include "PaperLink.h"
 #include "AirSchedule.h"
 #include <assert.h>
 #include <stdio.h>
 
 int main(void) {
+    assert(bridge_crc((const uint8_t*)"123456789",9)==0x29b1);
+    uint8_t packet[BR_LIMIT+7]={BR_REQ,42,BR_SAVE,0,3};
+    for(unsigned len=7;len<=sizeof packet;len+=1){
+        bridge_seal(packet,len-2);
+        assert(!bridge_crc(packet,len));
+    }
+    for(unsigned j=0;j<sizeof packet;j++){
+        packet[j]^=1;
+        assert(bridge_crc(packet,sizeof packet));
+        packet[j]^=1;
+    }
     assert(temp_mood(235)==1 && rh_mood(270)==3);
     assert(temp_mood(290)==3 && rh_mood(500)==1);
     assert(temp_mood(271)==2 && rh_mood(331)==2);

@@ -26,6 +26,12 @@
   </button><button id="connect">
     <svg width="16" height="20" viewBox="0 0 16 20" aria-hidden="true"><path d="m2 5 11 10-5 4V1l5 4L2 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Connect</span></button></div>
 </header>
+<div id="connections" hidden role="status" aria-label="Device connections">
+ <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 6 13 11-6 5V2l6 5-13 11"/></svg><span>Bluetooth<strong id="bleLink">Disconnected</strong></span></div>
+ <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18l-5-5M21 16H3l5 5"/></svg><span>nRF ↔ ESP32<strong id="uartLink">Not checked</strong></span></div>
+ <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8q10-9 20 0M5.5 12q6.5-6 13 0M9 16q3-3 6 0"/><circle cx="12" cy="19" r=".8"/></svg><span>Wi-Fi · last wake<strong id="wifiLink">Unknown</strong></span></div>
+</div>
+<div id="forecastBox" hidden><span>Weather</span><strong id="forecast"></strong></div>
 <main>
  <section class="display" aria-label="E-Ink Preview">
   <div class="heading"><h2 id="layoutName">Clock</h2><button id="save" class="quiet">
@@ -91,6 +97,7 @@
   </div>
   <div id="photo" class="fields" hidden>
    <button id="choose">Choose photo</button><input type="file" id="file" accept="image/*" hidden>
+   <button class="quiet" id="chart" aria-pressed="false">Black &amp; red · 8-step test</button>
    <label>Resize<select id="fit"><option value="cover">Fill</option><option value="contain">Fit</option></select></label>
    <label>Dithering<select id="dither"><option value="atkinson">Atkinson</option><option value="floydSteinberg">Floyd–Steinberg</option><option value="bayer">Bayer</option></select></label>
   </div>
@@ -99,8 +106,47 @@
   <p role="status" id="message"></p>
  </section>
 </main>
+<details id="node">
+ <summary>Home Assistant · BTHome</summary>
+ <div class="haSetup">
+  <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=bthome" target="_blank" rel="noopener noreferrer"><img width="164" height="164" src="bthome.png" alt="Open BTHome setup in Home Assistant"><span>Open BTHome ↗</span></a>
+  <div><b>Scan to open Home Assistant</b>
+   <p>Enable Bluetooth in Home Assistant. Choose Request readings here, then select Paper-XXXX in Devices &amp; services. The QR code opens setup and contains no credentials.</p>
+   <div class="nodeActions"><button id="sampleNow" disabled>Request readings</button><span id="nodeState" role="status">Connect to Paper first.</span></div>
+   <p>Each sample broadcasts temperature, humidity and TVOC in the clear for 3.2 seconds. No Wi-Fi or key required. eCO₂ and HCHO stay on Paper.</p>
+  </div>
+ </div>
+ <details id="optionalNet"><summary>Optional · Wi-Fi, time &amp; weather</summary>
+ <div class="nodeActions" style="margin-top:16px"><button type="button" id="pairMac" class="primary" disabled>Pair Mac</button><span id="pairState" role="status">Pair before saving Wi-Fi settings. No network changes.</span></div>
+ <form id="nodeForm" autocomplete="off">
+  <div class="nodeGrid">
+   <fieldset><legend>Wi-Fi &amp; time</legend>
+    <label>Wi-Fi name<input id="wifiName" maxlength="32" placeholder="2.4 GHz network"></label>
+    <label>Password<input id="wifiPass" type="password" autocomplete="new-password" maxlength="63"></label>
+    <label>Network time<input type="checkbox" id="ntp" checked></label>
+    <label>UTC offset (minutes)<input type="number" id="offset" min="-720" max="840" required></label>
+   </fieldset>
+   <fieldset><legend>Weather</legend>
+    <label>Current conditions &amp; 3-day forecast<input type="checkbox" id="weatherOn" checked></label>
+    <div id="weatherLocation" hidden>
+    <label>Location<select id="locationMode"><option value="city">City name</option><option value="ip">Device IP</option></select></label>
+    <label id="cityRow">City<input id="cityName" type="text" autocomplete="off" maxlength="48" value="北京" placeholder="北京"></label>
+    <label>City code<input id="cityTag" type="text" maxlength="2" pattern="[A-Za-z]{2}" placeholder="Auto" autocomplete="off"></label>
+    <p id="locationNote"></p>
+    <p>Weather by <a href="https://uapis.cn/docs/api-reference/get-misc-weather" target="_blank" rel="noopener noreferrer">UAPI</a> · refreshed every 30 min when awake. No coordinates saved.</p>
+    </div>
+   </fieldset>
+  </div>
+  <p>On first save, enter the six digits shown on Paper in your computer’s Bluetooth prompt. Saving replaces all network settings. Send any photo or text again after pairing.</p>
+  <label>Clear stored network settings<input type="checkbox" id="clearNet"></label>
+  <button id="saveNode" class="primary" disabled>Save to ESP32 via Paper</button>
+  <p id="profileState" role="status"></p>
+ </form>
+ </details>
+</details>
 <footer><span>Paper &nbsp; / &nbsp; nRF52811</span><a href="advanced.html">Advanced tools ↗</a></footer>
 <script src="js/ink.js"></script>
 <script src="js/dithering.js"></script>
 <script src="js/studio.js"></script>
+<script src="js/node.js"></script>
 </body></html>

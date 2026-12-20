@@ -2,6 +2,8 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
+> **PaperLink** · The nRF52811 wakes an ESP32-C3 over UART for sensor readings, BTHome Bluetooth broadcasts, NTP and weather. Scan the QR code under **Home Assistant · BTHome** to open setup. When saving Wi-Fi settings for the first time, enter the six digits on the display in the system Bluetooth prompt. No key file is needed in the browser. Weather defaults to Beijing (BJ). The bottom row shows the city code and current conditions in Clock or three daily forecasts in Calendar. [Layout preview](docs/ink/weather-layout.png) [Setup and wiring (Chinese)](esp32/PaperLink.md)
+
 A 2.9-inch clock that keeps the time front and center, with room for a monthly calendar and indoor air readings. Use Bluetooth in your browser to set the time, choose a refresh interval or send a photo.
 
 [Download ZIP](https://github.com/Yvonne-OH/e-paper/archive/refs/heads/main.zip) · [Quick start](#try-it-in-your-browser) · [Sensor wiring](#connect-a-21voc) · [Build](#build-and-test) · [Upstream](https://github.com/tsl0922/EPD-nRF5)

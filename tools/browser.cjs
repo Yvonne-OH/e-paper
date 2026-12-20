@@ -10,8 +10,10 @@ const {pathToFileURL}=require('url'),assert=require('node:assert/strict');
  await page.addInitScript(()=>{
  const writes=window.writes=[];
  const ch=window.mock=new EventTarget();
- ch.writeValueWithResponse=async bytes=>{writes.push([...bytes])};
+ ch.writeValueWithResponse=async bytes=>{if(bytes[0]!==0x42) writes.push([...bytes])};
+ ch.stopNotifications=async()=>{window.retries++};
  ch.startNotifications=async ()=>{
+  if(window.dropOnce){window.dropOnce=false;return}
   ch.value=new DataView(new ArrayBuffer(window.old ? 13 : window.legacy ? 17 : window.previous ? 18 : 20));ch.value.setUint8(7,window.old?2:18);
   if(!window.old) {ch.value.setUint16(13,2940,true);ch.value.setUint8(15,79);ch.value.setUint8(16,1);if(!window.legacy) ch.value.setUint8(17,1)}
   if(ch.value.byteLength===20) ch.value.setUint8(19,60);
@@ -35,7 +37,15 @@ const {pathToFileURL}=require('url'),assert=require('node:assert/strict');
  await page.fill('#day','2026-12-16');
  await page.fill('#time','08:36');
  assert.equal(await page.textContent('#power'),'Battery —');
- if(width===960||width===390) await page.click('#connect');
+ if(width===960){
+   await page.evaluate(()=>{window.dropOnce=true;window.retries=0});
+   await page.click('#connect');
+   assert.ok(await page.isDisabled('#send'));
+   await page.waitForFunction(()=>!document.querySelector('#send').disabled,null,{timeout:6500});
+   assert.equal(await page.evaluate(()=>window.retries),1);
+   console.log('Lost configuration recovered by BLE re-subscription');
+ }
+ if(width===390) await page.click('#connect');
  await page.evaluate(()=>document.activeElement.blur());
  await page.screenshot({path:'.build/page'+width+'.png',fullPage:true});
  const metrics=await page.evaluate(()=>[document.documentElement.scrollWidth,document.documentElement.scrollHeight]);
@@ -45,6 +55,11 @@ const {pathToFileURL}=require('url'),assert=require('node:assert/strict');
    assert.equal(await page.locator(sel).evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(0, 0, 0)');
  }
  const frame=()=>page.locator('#view').evaluate(c=>c.toDataURL());
+ await page.click('[data-mode="0"]');
+ assert.equal(await page.textContent('#send'),'Send test card');
+ assert.ok(await page.isHidden('#chart') && await page.isEnabled('#save'));
+ const defaultCard=await frame();
+ await page.click('[data-mode="2"]');
  const original=await frame();
  await page.click('#theme');
  assert.equal(await frame(),original);
@@ -122,11 +137,43 @@ const {pathToFileURL}=require('url'),assert=require('node:assert/strict');
  assert.ok(!await page.isChecked('#airToggle'));
  await page.click('#airToggle');
  assert.equal(await page.inputValue('#interval'),'120');
- await page.click('[data-mode="0"]');await page.setInputFiles('#file','docs/ink/clock.png');await page.waitForFunction(()=>!document.querySelector('#send').disabled);
+ await page.click('[data-mode="0"]');await page.setInputFiles('#file','docs/ink/clock.png');await page.waitForFunction(()=>document.querySelector('#send').textContent==='Send Photo' && !document.querySelector('#send').disabled);
  await page.click('#send');assert.equal(await page.evaluate(()=>writes.at(-1)[0]),5);
  const stats=await page.evaluate(()=>[0,1].map(p=>writes.filter(w=>w[0]===48&&(w[1]&1)===p).reduce((n,w)=>n+w.length-2,0)));
  assert.deepEqual(stats,[4736,4736]);
  const dl=page.waitForEvent('download');await page.click('#save');console.log((await dl).suggestedFilename(),stats);
+ const original=await frame();
+ await page.click('#chart');
+ assert.equal(await page.textContent('#send'),'Send test card');
+ const card=await frame();
+ assert.equal(card,defaultCard);
+ assert.notEqual(original,card);
+ await page.evaluate(()=>writes.length=0);
+ await page.click('#send');
+ const coverage=await page.evaluate(()=>{
+   const raw=pen.getImageData(0,0,W,H).data;
+   return [0,1].map(p=>{
+     const bytes=writes.filter(w=>w[0]===48&&(w[1]&1)===p).flatMap(w=>w.slice(2));
+     if(bytes.length!==4736) throw Error('Missing plane');
+     const counts=Array(8).fill(0);
+     for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+       const k=4*(y*W+x),ink=inks.findIndex(c=>c.every((v,j)=>v===raw[k+j]));
+       const bit=x*128+127-y;
+       const on=!(bytes[bit>>3]&(128>>(bit&7)));
+       if(ink<0 || on!==(ink===p+1)) throw Error('Unexpected ink or orientation');
+       const row=y-(p?86:19);
+       if(on && row>=0 && row<32 && x>=6 && (x-6)%36<32) counts[Math.floor((x-6)/36)]++;
+     }
+     return counts;
+   });
+ });
+ for(const row of coverage) assert.deepEqual(row,[0,144,288,432,592,736,880,1024]);
+ const download=page.waitForEvent('download');
+ await page.click('#save');
+ await (await download).saveAs('.build/ink-steps.png');
+ console.log('Black / red coverage',coverage);
+ await page.click('#chart');
+ assert.equal(await frame(),original);
  await page.click('#connect');assert.ok(await page.isDisabled('#send'));
  assert.equal(await page.textContent('#power'),'Battery —');
  assert.equal(await page.textContent('#co2'),'—');
@@ -182,6 +229,99 @@ const {pathToFileURL}=require('url'),assert=require('node:assert/strict');
    await page.click('#connect');
  }
  await page.click('[data-mode="2"]');
+ await page.click('#node summary');
+ assert.ok(await page.isDisabled('#saveNode'));
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ if(width===1280){
+   await page.evaluate(()=>{
+     mock.writeValueWithResponse=async bytes=>{
+       writes.push([...bytes]);
+       const notify=(op,flags)=>{
+         mock.value=new DataView(Uint8Array.from([0x42,3,op,0,flags,5,0x8a,0,2,2,-3,16,61,6,13,0,7,19,1,op===1?15:0,66,74]).buffer);
+         mock.dispatchEvent(new Event('characteristicvaluechanged'));
+       };
+       if(bytes[0]===0x42) notify(0,0);
+       if(bytes[0]===0x43 && bytes[1]&128) notify(2,16);
+       if(bytes[0]===0x44) notify(1,239);
+     };
+     writes.length=0;
+   });
+   await page.click('#connect');
+   await page.waitForFunction(()=>!document.querySelector('#saveNode').disabled);
+   assert.ok(await page.isHidden('#wifiName'));
+   assert.ok(await page.isVisible('#bleLink'));
+   assert.ok(await page.isHidden('#uartLink'));
+   assert.ok(await page.isHidden('#wifiLink'));
+   await page.click('#sampleNow');
+   assert.match(await page.textContent('#nodeState'),/BTHome broadcast sent/);
+   assert.match(await page.textContent('#forecast'),/BJ.*☁.*13.8/);
+   assert.match(await page.textContent('#wifiLink'),/Connected/);
+   assert.match(await page.textContent('#uartLink'),/Verified/);
+   await page.click('[data-mode="1"]');
+   assert.match(await page.textContent('#forecast'),/Today.*-3.*Tomorrow.*Rain.*Day 3.*Clear/s);
+   await page.screenshot({path:'.build/weather-calendar.png',fullPage:true});
+   await page.click('[data-mode="2"]');
+   await page.screenshot({path:'.build/weather-clock.png',fullPage:true});
+   await page.click('#optionalNet summary');
+   await page.fill('#wifiName','Lab Test');
+   await page.fill('#wifiPass','test-wifi-1234');
+   assert.ok(await page.isChecked('#weatherOn'));
+   assert.equal(await page.inputValue('#cityName'),'北京');
+   await page.fill('#cityName','');
+   await page.click('#saveNode');
+   assert.match(await page.textContent('#profileState'),/Turn off weather/);
+   assert.equal(await page.locator('#latitude,#longitude,#locate').count(),0);
+   await page.fill('#cityName','上海');
+   await page.selectOption('#locationMode','ip');
+   assert.ok(await page.isHidden('#cityName'));
+   await page.selectOption('#locationMode','city');
+   assert.equal(await page.locator('#paperKey').count(),0);
+   const crypto=require('node:crypto');
+   await page.evaluate(()=>{mock.service={getCharacteristic:async()=>({readValue:async()=>{throw new Error('Cancelled')}})}});
+   await page.click('#saveNode');
+   await page.waitForFunction(()=>document.querySelector('#profileState').textContent.startsWith('Pairing not completed'));
+   assert.equal(await page.evaluate(()=>writes.filter(a=>a[0]===67).length),0);
+   const {publicKey,privateKey}=crypto.generateKeyPairSync('rsa',{modulusLength:2048});
+   await page.evaluate(der=>{
+     mock.service={getCharacteristic:async uuid=>{
+       if(!uuid.startsWith('62750004'))throw Error('Wrong pairing characteristic');
+       return {readValue:async()=>new DataView(Uint8Array.from(der).buffer)};
+     }};
+   },[...publicKey.export({type:'spki',format:'der'})]);
+   await page.click('#pairMac');
+   await page.waitForFunction(()=>document.querySelector('#pairState').textContent.startsWith('Paired.'));
+   assert.equal(await page.evaluate(()=>writes.filter(a=>a[0]===67).length),0);
+   await page.click('#saveNode');
+   await page.waitForFunction(()=>document.querySelector('#profileState').textContent.startsWith('Saved.'),null,{timeout:3000});
+   const parts=await page.evaluate(()=>writes.filter(b=>b[0]===67));
+   assert.ok(parts.length>1 && parts.every((b,i)=>b.length<=20 && b[1]===(i|(i===parts.length-1?128:0))));
+   const frame=Buffer.from(parts.flatMap(b=>b.slice(2)));
+   const key=crypto.privateDecrypt({key:privateKey,oaepHash:'sha256'},frame.subarray(0,256));
+   const data=frame.subarray(256);
+   const decipher=crypto.createDecipheriv('aes-256-gcm',key,data.subarray(0,12));
+   decipher.setAuthTag(data.subarray(-16));
+   const profile=JSON.parse(Buffer.concat([decipher.update(data.subarray(12,-16)),decipher.final()]));
+   assert.ok(!('host' in profile) && !('ha' in profile));assert.equal(profile.city,'上海');assert.equal(profile.byIP,false);assert.ok(!('lat' in profile || 'lon' in profile));
+   assert.equal(profile.pass,'test-wifi-1234');assert.ok(profile.ntp && profile.wx);
+   assert.equal(await page.inputValue('#wifiPass'),'');
+   await page.selectOption('#locationMode','ip');
+   const ipFrame=Buffer.from(await page.evaluate(async()=>(await profilePackets()).flatMap(b=>[...b.slice(2)])));
+   const ipKey=crypto.privateDecrypt({key:privateKey,oaepHash:'sha256'},ipFrame.subarray(0,256));
+   const ipCipher=crypto.createDecipheriv('aes-256-gcm',ipKey,ipFrame.subarray(256,268));
+   ipCipher.setAuthTag(ipFrame.subarray(-16));
+   const ipProfile=JSON.parse(Buffer.concat([ipCipher.update(ipFrame.subarray(268,-16)),ipCipher.final()]));
+   assert.ok(ipProfile.byIP && !('city' in ipProfile || 'lat' in ipProfile || 'lon' in ipProfile));
+   await page.click('#sampleNow');
+   assert.match(await page.textContent('#nodeState'),/BTHome broadcast sent.*13.8/);
+   const count=await page.evaluate(()=>writes.filter(a=>a[0]===67).length);
+   await page.evaluate(()=>device.gatt.disconnect());
+   await page.waitForFunction(()=>document.querySelector('#pairState').textContent.startsWith('Reconnected.'),null,{timeout:5000});
+   assert.equal(await page.evaluate(()=>writes.filter(a=>a[0]===67).length),count);
+   await page.click('#connect');
+   assert.ok(await page.isHidden('#connections'));
+   console.log('Encrypted profile, ordered chunks, storage confirmation, weather and HA status OK');
+ }
+ await page.click('#node summary');
  assert.ok(await page.isVisible('#airrow'));
  assert.ok(!/[\u4e00-\u9fff]/.test(await page.innerText('body')));
  await page.click('#theme');

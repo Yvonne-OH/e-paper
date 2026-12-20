@@ -159,3 +159,7 @@ void ble_epd_on_timer(ble_epd_t* p_epd, uint32_t timestamp, bool force_update);
 #endif  // EPD_BLE_H__
 
 /** @} */
+
+#ifdef HINK_029_ONLY
+void paper_security(ble_epd_t*,ble_gap_evt_t*,uint16_t);
+#endif

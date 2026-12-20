@@ -84,3 +84,33 @@ for(const sample of [[4,0,358,271,331],[65535,65535,65535,-123,1000]]) {
  assert.deepEqual(buf,execFileSync('.build/preview',[1797410160,1,0,2940,...sample].map(String)));
  assert(!buf.subarray(296*100).includes(2));
 }
+
+// City and weather strip must stay outside the clock update and month grid.
+for(const enabled of [false,true]) for(const mode of [1,2]){
+ ink.setAir(enabled?1:-1,4,0,358,271,331);
+ ink.setLinks(31,0,0,-18,2);ink.setLinks(31,1,63,-7,3);ink.setLinks(31,2,73,-6,4);
+ const frame=(city,sky)=>{
+   ink.setWeather(-39,sky,city);
+   const ptr=ink.render(Date.UTC(2026,7,31,22,48)/1000,mode,0,3339);
+   return Buffer.from(new Uint8Array(ink.memory.buffer,ptr,296*128));
+ };
+ const bj=frame(0x4a42,0),sh=frame(0x4853,0);
+ assert.deepEqual(bj.subarray(0,296*99),sh.subarray(0,296*99));
+ assert.notDeepEqual(bj,sh);
+ if(mode===1){
+   const top=enabled?109:99;
+   for(const x of [27,115,203,291])
+     for(let y=top+3;y<=124;y++) assert.equal(bj[y*296+x],1);
+   for(const x of [3,101])
+     for(let y=17;y<(enabled?80:92);y++) assert.equal(bj[y*296+x],1);
+ }
+ const shapes=new Set();
+ for(const code of [0,3,45,63,73,95]){
+   ink.setLinks(31,0,code,-18,2);
+   const shape=frame(0x4a42,code);
+   assert.deepEqual(bj.subarray(0,296*99),shape.subarray(0,296*99));
+   shapes.add(shape.subarray(296*100).toString('base64'));
+ }
+ assert.equal(shapes.size,6);
+}
+console.log('City and weather strip verified in 4 layouts');

@@ -2,6 +2,8 @@
 
 [English](README.md) · **简体中文**
 
+> **PaperLink** · nRF52811 按需唤醒 ESP32-C3 采集、校时、获取天气并通过 BTHome 广播给 Home Assistant。展开网页 **Home Assistant · BTHome** 扫码打开添加页。首次保存 Wi-Fi 时，在系统蓝牙配对框输入屏幕上的六位数字，网页无需密钥文件。天气默认北京（BJ）。时钟底部显示城市缩写、图标和当前温度，日历底部显示三天预报。[布局预览](docs/ink/weather-layout.png)[接线与网页配置](esp32/PaperLink.md)
+
 一块 2.9 英寸的红黑白墨水屏，平时看时间，偶尔看空气。用浏览器通过蓝牙校时、切换月历、调整读数更新间隔，也可以送上一张照片。
 
 [下载 ZIP](https://github.com/Yvonne-OH/e-paper/archive/refs/heads/main.zip) · [构建与硬件](START.md) · [21VOC 接线与协议](21VOC.md) · [上游项目](https://github.com/tsl0922/EPD-nRF5)

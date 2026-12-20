@@ -70,10 +70,11 @@
                                  .xtal_accuracy = 0}
 #endif
 
-#define MIN_CONN_INTERVAL                MSEC_TO_UNITS(7.5, UNIT_1_25_MS)               /**< Minimum connection interval (7.5 ms) */
-#define MAX_CONN_INTERVAL                MSEC_TO_UNITS(10, UNIT_1_25_MS)                /**< Maximum connection interval (10 ms). */
-#define SLAVE_LATENCY                    6                                              /**< Slave latency. */
-#define CONN_SUP_TIMEOUT                 MSEC_TO_UNITS(430, UNIT_10_MS)                 /**< Connection supervisory timeout (430 ms). */
+// Keep the connection usable if the central prefers its own timing.
+#define MIN_CONN_INTERVAL                MSEC_TO_UNITS(15, UNIT_1_25_MS)
+#define MAX_CONN_INTERVAL                MSEC_TO_UNITS(30, UNIT_1_25_MS)
+#define SLAVE_LATENCY                    4
+#define CONN_SUP_TIMEOUT                 MSEC_TO_UNITS(4000, UNIT_10_MS)
 #define FIRST_CONN_PARAMS_UPDATE_DELAY   TIMER_TICKS(5000)                              /**< Time from initiating event (connect or start of notification) to first time sd_ble_gap_conn_param_update is called (5 seconds). */
 #define NEXT_CONN_PARAMS_UPDATE_DELAY    TIMER_TICKS(30000)                             /**< Time between each call to sd_ble_gap_conn_param_update after the first call (30 seconds). */
 #define MAX_CONN_PARAMS_UPDATE_COUNT     3                                              /**< Number of attempts before giving up the connection parameter negotiation. */
@@ -352,6 +353,12 @@ static void gap_params_init(void) {
     BLE_GAP_CONN_SEC_MODE_SET_OPEN(&sec_mode);
 #if defined(S112)
     APP_ERROR_CHECK(sd_ble_gap_addr_get(&addr));
+#ifdef HINK_029_ONLY
+    // The previous GATT table omitted Service Changed and is cached by macOS.
+    // Version the static identity once while preserving the printed name.
+    addr.addr[3]^=0x40;
+    APP_ERROR_CHECK(sd_ble_gap_addr_set(&addr));
+#endif
 #else
     APP_ERROR_CHECK(sd_ble_gap_address_get(&addr));
 #endif
@@ -370,23 +377,6 @@ static void gap_params_init(void) {
     gap_conn_params.conn_sup_timeout = CONN_SUP_TIMEOUT;
 
     APP_ERROR_CHECK(sd_ble_gap_ppcp_set(&gap_conn_params));
-}
-
-/**@brief Function for handling an event from the Connection Parameters Module.
- *
- * @details This function will be called for all events in the Connection Parameters Module
- *          which are passed to the application.
- *
- * @note All this function does is to disconnect. This could have been done by simply setting
- *       the disconnect_on_fail config parameter, but instead we use the event handler
- *       mechanism to demonstrate its use.
- *
- * @param[in] p_evt  Event received from the Connection Parameters Module.
- */
-static void on_conn_params_evt(ble_conn_params_evt_t* p_evt) {
-    if (p_evt->evt_type == BLE_CONN_PARAMS_EVT_FAILED) {
-        APP_ERROR_CHECK(sd_ble_gap_disconnect(m_conn_handle, BLE_HCI_CONN_INTERVAL_UNACCEPTABLE));
-    }
 }
 
 /**@brief Function for handling errors from the Connection Parameters module.
@@ -408,7 +398,7 @@ static void conn_params_init(void) {
     cp_init.max_conn_params_update_count = MAX_CONN_PARAMS_UPDATE_COUNT;
     cp_init.start_on_notify_cccd_handle = BLE_GATT_HANDLE_INVALID;
     cp_init.disconnect_on_fail = false;
-    cp_init.evt_handler = on_conn_params_evt;
+    cp_init.evt_handler = NULL;  // Negotiation is advisory.
     cp_init.error_handler = conn_params_error_handler;
 
     APP_ERROR_CHECK(ble_conn_params_init(&cp_init));
@@ -483,6 +473,9 @@ static void on_ble_evt(ble_evt_t* p_ble_evt) {
             break;
 
         case BLE_GAP_EVT_DISCONNECTED:
+#ifdef HINK_029_ONLY
+            paper_security(&m_epd,&p_ble_evt->evt.gap_evt,BLE_GAP_EVT_DISCONNECTED);
+#endif
             NRF_LOG_INFO("DISCONNECTED\n");
             m_conn_handle = BLE_CONN_HANDLE_INVALID;
 #if !defined(S112)
@@ -500,12 +493,21 @@ static void on_ble_evt(ble_evt_t* p_ble_evt) {
         } break;
 #endif
 
+#ifdef HINK_029_ONLY
+        case BLE_GAP_EVT_SEC_PARAMS_REQUEST:
+        case BLE_GAP_EVT_SEC_INFO_REQUEST:
+        case BLE_GAP_EVT_PASSKEY_DISPLAY:
+        case BLE_GAP_EVT_AUTH_STATUS:
+            paper_security(&m_epd,&p_ble_evt->evt.gap_evt,p_ble_evt->header.evt_id);
+            break;
+#else
         case BLE_GAP_EVT_SEC_PARAMS_REQUEST:
             // Pairing not supported
             APP_ERROR_CHECK(
                 sd_ble_gap_sec_params_reply(m_conn_handle, BLE_GAP_SEC_STATUS_PAIRING_NOT_SUPP, NULL, NULL));
             break;
 
+#endif
         case BLE_GATTS_EVT_SYS_ATTR_MISSING:
             // No system attributes have been stored.
             APP_ERROR_CHECK(sd_ble_gatts_sys_attr_set(m_conn_handle, NULL, 0, 0));

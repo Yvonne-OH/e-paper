@@ -5,7 +5,7 @@ const W = view.width, H = view.height;
 const inks = [[255,255,255,255], [0,0,0,255], [194,32,24,255]];
 const serviceID = '62750001-d828-918d-fb46-b6c11c675aec';
 const charID = '62750002-d828-918d-fb46-b6c11c675aec';
-let wasm, mode = Number(document.querySelector('#modes [aria-pressed="true"]').dataset.mode), live = true, photo, device, channel, compatible = false, busy = false;
+let wasm, mode = Number(document.querySelector('#modes [aria-pressed="true"]').dataset.mode), live = true, chart=true, photo, device, channel, compatible = false, busy = false;
 const toggle=$('airToggle'), led=$('ledToggle');
 let supportsLed=false, ledApplied=null;
 let supportsAir=false, schedules=false;
@@ -41,9 +41,9 @@ function airLayout() {
     'Update firmware for calendar readings. This device supports a plain calendar only.' :
     'Sync uses today’s date. '+(enabled?'Readings update on the selected schedule.':'Updates at midnight.');
   if(mode===2) $('hint').textContent=!enabled?
-    'Large clock. Sync to stop sensor readings. The module stays powered.' :
+    'Large clock. Sync to stop automatic sensor requests.' :
     compatible&&!schedules ? 'Update firmware for adjustable sensor refresh.' :
-    'Time updates every minute. Sensor refresh affects the display only.';
+    'Time updates every minute. Sensor refresh schedules measurements and network updates on PaperLink.';
 }
 led.onchange=airLayout;
 toggle.onchange=()=>{settings[mode].on=toggle.checked;paint()};
@@ -81,7 +81,7 @@ function readAir(v) {
   let sum=0;
   for(let i=0;i<12;i++) sum+=v.getUint8(i);
   if(sum%256) return;
-  showAir([v.getUint16(1),v.getUint16(3),v.getUint16(5),v.getInt16(7),v.getUint16(9)],'Live · 21VOC');
+  showAir([v.getUint16(1),v.getUint16(3),v.getUint16(5),v.getInt16(7),v.getUint16(9)],nodeSupported?'Last sample':'Live · 21VOC');
 }
 function updatePower(cfg) {
   const mv = cfg?.byteLength >= 16 ? cfg.getUint16(13, true) : 0;
@@ -117,7 +117,8 @@ function browse(delta) {
 $('prevMonth').onclick=()=>browse(-1);
 $('nextMonth').onclick=()=>browse(1);
 function controls() {
-  const ready=scheduled() ? wasm && validDate() : mode===3 ? textReady : photo;
+  if(typeof nodeControls==='function') nodeControls();
+  const ready=scheduled() ? wasm && validDate() : mode===3 ? textReady : chart || photo;
   $('send').disabled = busy || !compatible || !channel || !ready;
   $('save').disabled = !ready;
   $('connect').disabled = busy;
@@ -267,9 +268,64 @@ view.onpointermove=e=>{
 };
 view.onlostpointercapture=()=>{drag=null};
 
+// One 8×8 Bayer tile repeats exactly 16 times per 32×32 patch.
+// Coverage changes between patches. No intermediate pigment levels are assumed.
+function paintChart() {
+  const rank=(x,y)=>{
+    let value=0;
+    for(let bit=0;bit<3;bit++)
+      value=4*value+2*((x^y)>>bit&1)+(y>>bit&1);
+    return value;
+  };
+  pen.save();
+  pen.font='bold 11px Arial, sans-serif';
+  pen.textAlign='left';
+  pen.fillStyle='#000';
+  pen.fillText('BLACK',6,14);
+  pen.fillStyle='#c22018';
+  pen.fillText('RED',6,81);
+  pen.textAlign='right';
+  pen.fillStyle='#000';
+  pen.fillText('INK COVERAGE  /  %',290,14);
+  pen.textAlign='center';
+  for(let i=0;i<8;i++){
+    const x=6+36*i;
+    pen.fillText(String(Math.round(i*100/7)),x+16,64);
+    for(const y of [19,86]){
+      pen.fillRect(x-1,y-1,34,34);
+      pen.fillStyle='#fff';
+      pen.fillRect(x,y,32,32);
+      pen.fillStyle='#000';
+    }
+  }
+  pen.restore();
+  const frame=pen.getImageData(0,0,W,H);
+  const pixels=frame.data;
+  for(let i=0;i<pixels.length;i+=4)
+    pixels.set(inks[pixels[i+1]>150 ? 0 : pixels[i]>145 ? 2 : 1],i);
+  for(let i=0;i<8;i++){
+    const count=Math.round(i*64/7);
+    for(let y=0;y<32;y++) for(let x=0;x<32;x++){
+      if(rank(x,y)>=count) continue;
+      const col=6+i*36+x;
+      pixels.set(inks[1],4*((19+y)*W+col));
+      pixels.set(inks[2],4*((86+y)*W+col));
+    }
+  }
+  pen.putImageData(frame,0,0);
+}
+$('chart').onclick=()=>{chart=!chart;paint()};
+
 function paintPhoto() {
+  $('chart').hidden=!photo;
+  $('chart').setAttribute('aria-pressed',String(chart));
+  $('chart').textContent=chart?'Back to photo':'Black & red · 8-step test';
+  for(const id of ['fit','dither']) $(id).parentElement.hidden=chart;
+  $('send').textContent=chart?'Send test card':'Send Photo';
+  $('hint').textContent=chart?'Eight dithered steps per row. Percentages show approximate ink coverage. Sync Clock to restore the clock.':'Photos stay on this device. The display keeps the image until your next sync.';
   pen.fillStyle = '#fff';
   pen.fillRect(0,0,W,H);
+  if (chart) return paintChart();
   if (!photo) {
     pen.fillStyle='#252521';
     pen.textAlign='center';
@@ -301,7 +357,7 @@ function choose(n) {
   $('timerow').hidden=mode!==2;
   $('send').textContent=['Send Photo','Sync Calendar','Sync Clock','Send Text'][mode];
   $('hint').textContent=[
-    'Photos stay on this device. The display keeps the image until your next sync.',
+    '',
     'Preview any date. Sync uses today’s date and updates at midnight.',
     'Time updates every minute.', ''
   ][mode];
@@ -318,6 +374,7 @@ $('file').onchange=async e=>{
   try {
     const bitmap=await createImageBitmap(f);
     photo?.close();
+    chart=false;
     photo=bitmap;
     $('choose').textContent='Replace photo';
     paint();
@@ -325,7 +382,7 @@ $('file').onchange=async e=>{
 };
 $('save').onclick=()=>{
   const a=document.createElement('a');
-  a.download='ink-'+['photo','calendar','clock','text'][mode]+(scheduled()?'-'+$('day').value:'')+'.png';
+  a.download=!mode && chart?'ink-steps.png':'ink-'+['photo','calendar','clock','text'][mode]+(scheduled()?'-'+$('day').value:'')+'.png';
   a.href=view.toDataURL('image/png');
   a.click();
 };
@@ -343,6 +400,7 @@ function planes(rgba) {
 }
 function offline() {
   device=channel=null;
+  resetNode();
   compatible=false; supportsAir=false; schedules=false; saved=[null,null,null]; supportsLed=false; ledApplied=null;
   updatePower(null);
   showAir(null,"Offline");
@@ -353,32 +411,60 @@ function offline() {
   say('Disconnected. You can still preview and export.');
   controls();
 }
-async function connect() {
-  if(device?.gatt.connected) {device.gatt.disconnect();return}
+let reconnectUntil=0, reconnectTask=0;
+async function connect(previous=null,attempt=0) {
+  if(!previous){
+    clearTimeout(reconnectTask);
+    reconnectUntil=0;
+    if(device?.gatt.connected) {device.gatt.disconnect();return}
+  }
   if(!navigator.bluetooth) return say('For Bluetooth, open this page in Edge or Chrome on your computer. Offline preview still works here.');
   busy=true;
   controls();
-  say('Select your e-ink display.');
+  say(previous?'Reconnecting to Paper…':'Select your e-ink display.');
   try {
-    const selected=await navigator.bluetooth.requestDevice({filters:[{services:[serviceID]}]});
+    const selected=previous || await navigator.bluetooth.requestDevice({filters:[{services:[serviceID]}]});
     device=selected;
-    selected.addEventListener('gattserverdisconnected',()=>{if(device===selected)offline()},{once:true});
+    function dropped(){
+      if(device!==selected) return;
+      const retry=Date.now()<reconnectUntil && attempt<2;
+      offline();
+      if(retry){
+        clearTimeout(reconnectTask);
+        $('pairState').textContent='Bluetooth dropped. Reconnecting to the same Paper…';
+        reconnectTask=setTimeout(()=>{if(!device) connect(selected,attempt+1)},1200*(attempt+1));
+      }
+    }
+    selected.addEventListener('gattserverdisconnected',dropped,{once:true});
     const server=await selected.gatt.connect();
     const service=await server.getPrimaryService(serviceID);
     const ch=await service.getCharacteristic(charID);
+    if(device!==selected || !selected.gatt.connected) return;
     channel=ch;
     say('Reading display settings…');
+    let unsupported=false;
+    const label=selected.name||'Display';
+    $('nodeState').textContent='Reading settings from '+label+'…';
     ch.addEventListener('characteristicvaluechanged',event=>{
       if(channel!==ch) return;
       const cfg=event.target.value;
+      if(nodeMessage(cfg)) return;
       if(cfg.byteLength===12) {if(compatible) readAir(cfg);return}
-      if(compatible && ![17,18,20].includes(cfg.byteLength)) return;
-      if(![13,16,17,18,20].includes(cfg.byteLength) || cfg.getUint8(7)!==0x12) {
+      if(![13,16,17,18,20].includes(cfg.byteLength)) return;
+      if(cfg.getUint8(7)!==0x12) {
+        if(compatible) return;
+        unsupported=true;
+        $('nodeState').textContent=label+' reported a different display model.';
         say('Unsupported display. You can still save a PNG.');
         return;
       }
       const initial=!compatible;
       compatible=true;
+      $('state').className='ready';
+      if(initial && !nodeSupported){
+        $('nodeState').textContent=label+' connected.';
+        if(!busy) setTimeout(checkNode,100);
+      }
       supportsAir=cfg.byteLength>=17;
       supportsLed=cfg.byteLength>=18;
       schedules=cfg.byteLength===20;
@@ -397,10 +483,33 @@ async function connect() {
     });
     await ch.startNotifications();
     if(channel!==ch) return;
-    $('state').textContent=selected.name||'Connected';
-    $('state').className='ready';
+    setTimeout(checkNode,100);
+    if(previous) $('pairState').textContent='Reconnected. Check pairing or save again. No settings were resent.';
+    $('state').textContent=label;
+    $('state').className=compatible?'ready':'';
     $('connect').querySelector('span').textContent='Disconnect';
-    setTimeout(()=>{if(channel===ch && !compatible) say('Unknown firmware. Preview and export only.')},3500);
+    // A full display refresh can delay the scheduler's 20-byte configuration.
+    // Re-subscribe to request another copy without writing any device settings.
+    async function retry(attempt){
+      if(channel!==ch || compatible || unsupported) return;
+      if(attempt===3){
+        const msg='No settings from '+label+'. Disconnect and select the name on your Paper board.';
+        say(msg);
+        $('nodeState').textContent=msg;
+        return;
+      }
+      say('Waiting for '+label+' settings… Retry '+attempt+' of 2.');
+      try{
+        await ch.stopNotifications();
+        if(channel!==ch) return;
+        await ch.startNotifications();
+      }catch{
+        if(channel!==ch) return;
+        say('Could not subscribe to '+label+'. Disconnect and reconnect.');
+      }
+      setTimeout(()=>retry(attempt+1),attempt===1?7000:22000);
+    }
+    setTimeout(()=>retry(1),3500);
   } catch(e) {
     device?.gatt.disconnect();
     offline();
@@ -440,7 +549,7 @@ async function send() {
       await write([1]);
       for(let plane=0;plane<2;plane++) {
         for(let i=0;i<data[plane].length;i+=18) {
-          say((mode===3?'Sending text… ':'Sending photo… ')+Math.floor(50*(plane+i/data[plane].length))+'%');
+          say((mode===3?'Sending text… ':chart?'Sending test card… ':'Sending photo… ')+Math.floor(50*(plane+i/data[plane].length))+'%');
           await write([0x30,plane|(i===0?2:0),...data[plane].subarray(i,i+18)]);
         }
       }
@@ -450,7 +559,7 @@ async function send() {
   } catch(e) {say('Transfer failed. '+e.message)}
   finally {busy=false;controls()}
 }
-$('connect').onclick=connect;
+$('connect').onclick=()=>connect();
 $('send').onclick=send;
 now();
 choose(mode);

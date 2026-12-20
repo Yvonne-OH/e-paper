@@ -8,7 +8,7 @@ enum { LED_RED_PIN=16, LED_GREEN_PIN=17, LED_BLUE_PIN=18, LED_NONE=0xff };
 enum { LED_NORMAL_SECONDS=500, LED_ALERT_SECONDS=120, LED_WAIT_SECONDS=500 };
 typedef struct { uint16_t wait; uint8_t last; } led_state_t;
 static inline bool led_reserved(uint8_t p) {
-    return p>=LED_RED_PIN && p<=LED_BLUE_PIN;
+    return (p>=LED_RED_PIN && p<=LED_BLUE_PIN) || p==25 || p==26;
 }
 static inline bool led_pins_free(const epd_config_t *c) {
     const uint8_t pins[]={c->mosi_pin,c->sclk_pin,c->cs_pin,c->dc_pin,c->rst_pin,
