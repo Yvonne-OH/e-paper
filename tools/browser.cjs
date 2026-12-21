@@ -51,6 +51,7 @@ const {pathToFileURL}=require('url'),assert=require('node:assert/strict');
  const metrics=await page.evaluate(()=>[document.documentElement.scrollWidth,document.documentElement.scrollHeight]);
  console.log(width,metrics,errors);
  assert.ok(metrics[0]<=width);
+ assert.equal(await page.locator('.case').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(0, 0, 0)');
  for (const sel of ['html','body','.stage','#airrow','.control','.air']) {
    assert.equal(await page.locator(sel).evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(0, 0, 0)');
  }
@@ -63,6 +64,8 @@ const {pathToFileURL}=require('url'),assert=require('node:assert/strict');
  const original=await frame();
  await page.click('#theme');
  assert.equal(await frame(),original);
+ assert.equal(await page.locator('.case').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(0, 0, 0)');
+ if(width===1280) await page.locator('.case').screenshot({path:'.build/light-bezel.png'});
  for(const sel of ['html','body','.stage','#airrow','.control','.air']) {
    assert.equal(await page.locator(sel).evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
  }

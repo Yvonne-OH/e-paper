@@ -270,9 +270,8 @@ main:has(.air[hidden]):has(#airrow[hidden]) .control{grid-column:1/-1}
 :root[data-theme]{--bg-grouped:var(--paper);--bg-cell:var(--paper);--stage:var(--paper);
  --label:var(--ink);--label-2:var(--muted);--separator:var(--line);--track:var(--surface);
  --accent:var(--ink);--face-ink:var(--paper);--warn:var(--paper)}
-.stage,.case{background:var(--paper);box-shadow:none}
-.stage{padding-block:16px;margin-bottom:0}
-.case{border:1px solid var(--line);padding:clamp(10px,1.5vw,18px)}
+.stage{background:var(--paper);box-shadow:none;padding-block:16px;margin-bottom:0}
+.case{background:#000;box-shadow:none;border:1px solid #333;padding:clamp(10px,1.5vw,18px)}
 .glass{background:#fff;border-color:var(--line)}
 .glass:after{box-shadow:none}
 #airrow,.air,.control{border:1px solid var(--line);box-shadow:none;background:var(--paper)}
