@@ -376,3 +376,21 @@ h1 svg :is(path,circle),#airrow label:last-child circle:first-of-type{fill:var(-
 #homePower strong{display:block}
 .homeSetup .nodeActions{margin-top:14px}
 #node #homeCard[hidden]{display:none}
+
+#firmware{border:1px solid var(--line);padding:18px 22px;border-radius:18px;margin:0 0 24px}
+#firmware summary{font-weight:600;cursor:pointer}
+.fwGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:16px;margin-top:22px}
+.fwGrid>div{min-width:0}
+#firmware label{font-size:14px;font-weight:550;margin-bottom:8px}
+#firmware :is(select,input){display:block;width:100%;min-width:0;text-align:left;background:var(--surface);border-radius:10px;padding:10px;height:44px;font-size:14px}
+#firmware p{line-height:1.5;margin:10px 0 0;color:var(--muted);overflow-wrap:anywhere}
+#firmware #fwStatus,#firmware strong{color:var(--ink)}
+.fwButtons,.fwMeter{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.fwMeter{margin:16px 0;font-size:13px;font-variant-numeric:tabular-nums}
+.fwMeter progress{min-width:0;flex:1;height:9px;accent-color:var(--ink)}
+.fwButtons button{flex:1 0 min(100%,185px);border-radius:12px}
+#fwPrepare{color:var(--ink);background:var(--surface)}
+#firmware button:disabled{opacity:.5}
+.fwPicker{position:relative;padding:0 12px;line-height:44px;background:var(--surface);border-radius:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.fwPicker:focus-within{outline:2px solid var(--ink)}
+#firmware .fwPicker input{position:absolute;inset:0;opacity:0;cursor:pointer}

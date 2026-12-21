@@ -423,7 +423,7 @@ async function connect(previous=null,attempt=0) {
   controls();
   say(previous?'Reconnecting to Paper…':'Select your e-ink display.');
   try {
-    const selected=previous || await navigator.bluetooth.requestDevice({filters:[{services:[serviceID]}]});
+    const selected=previous || await navigator.bluetooth.requestDevice({filters:[{services:[serviceID]}],optionalServices:[0xfe59]});
     device=selected;
     function dropped(){
       if(device!==selected) return;

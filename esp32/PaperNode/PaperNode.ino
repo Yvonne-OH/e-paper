@@ -19,6 +19,8 @@
 #include <mbedtls/gcm.h>
 #include <esp_timer.h>
 #include <esp_sntp.h>
+#include "PaperOTA.h"
+static bool updateRequested;
 constexpr gpio_num_t EN_VOC=GPIO_NUM_2, WAKE=GPIO_NUM_4;
 constexpr int TX_LINK=5;
 static uint8_t request[BR_LIMIT+7],reply[BR_REPLY],plain[BR_LIMIT+1];
@@ -52,6 +54,8 @@ static bool unpack(const uint8_t *p,size_t n,JsonDocument &doc,bool legacy=false
   if(error) return false;
   auto bad=deserializeJson(doc,(const char*)plain,n-28);
   memset(plain,0,sizeof plain);
+  if(!legacy && !bad && doc["ota"].is<const char*>())
+    return doc["v"]==1 && doc["rev"].is<uint64_t>() && doc["ssid"].isNull();
   if(!legacy && !bad && doc["switchOnly"].as<bool>())
     return doc["v"]==1 && doc["rev"].is<uint64_t>() && doc["hk"].is<bool>() && doc["ssid"].isNull();
   return !bad && doc["v"]==1 && doc["rev"].is<uint64_t>() &&
@@ -108,8 +112,10 @@ static bool settings(bool save,unsigned len){
   if(!prefs.begin("paper",false)) return false;
   uint8_t old[BR_LIMIT];
   size_t size=prefs.getBytesLength("profile");
+  bool readable=!size;
   if(size && size<=sizeof old && prefs.getBytes("profile",old,size)==size){
-    if(!unpack(old,size,config,true)) config.clear();
+    readable=unpack(old,size,config,true);
+    if(!readable) config.clear();
     else if(!config["lat"].isNull() || !config["lon"].isNull() || config["city"].is<uint32_t>()){
       config.remove("city");
       // Replace the old encrypted value once. Keep revision, network and time.
@@ -123,10 +129,19 @@ static bool settings(bool save,unsigned len){
       if(!ok || prefs.putBytes("profile",old,n)!=n) return false;
     }
   }
-  if(!save) return true;
+  if(!save) return readable;
   JsonDocument next;
   if(!importProfile(request+5,len,next) || next["rev"].as<uint64_t>()<=(config["rev"]|uint64_t(0))) return false;
-  if(next["switchOnly"].as<bool>()){
+  bool updating=next["ota"].is<const char*>();
+  if(updating){
+    if(!readable || !PaperOTA::prepare(next)) return false;
+    uint64_t rev=next["rev"].as<uint64_t>();
+    next=config;
+    next["v"]=1;
+    next["rev"]=rev;
+    if(next["ssid"].isNull()) next["ssid"]="";
+    // Persist the revision before arming the one-shot update after a successful save.
+  } else if(next["switchOnly"].as<bool>()){
     if(!next["hk"].is<bool>() || !strlen(config["ssid"]|"")) return false;
     JsonDocument merged=config;
     merged["hk"]=next["hk"].as<bool>();
@@ -138,6 +153,7 @@ static bool settings(bool save,unsigned len){
   bool sealed=sealProfile(request+5,len);
   mbedtls_platform_zeroize(plain,sizeof plain);
   if(!sealed || prefs.putBytes("profile",request+5,len)!=len) return false;
+  updateRequested=updating;
   config=next;
   weather=255; forecastTime=0;
   return true;
@@ -321,8 +337,10 @@ void setup(){
   Serial0.begin(9600,SERIAL_8N1,WAKE,TX_LINK);
   gpio_pullup_en(WAKE);
   Serial0.setTimeout(1600);
-  settings(false,0);
+  PaperOTA::start();
+  bool loaded=settings(false,0);
   if(homeEnabled()) PaperHome::begin(config["ssid"].as<const char*>(),config["pass"]|"");
+  PaperOTA::confirmBoot(loaded && (!homeEnabled() || PaperHome::active));
 }
 static void serve(){
   memset(reply,0,sizeof reply);
@@ -360,7 +378,7 @@ static void serve(){
   Serial0.write(reply,sizeof reply); Serial0.flush();
   esp_timer_stop(guard);
   esp_timer_delete(guard);
-  if(reply[3]&BR_STORED){delay(80); ESP.restart();}
+  if(reply[3]&BR_STORED){if(updateRequested) PaperOTA::arm();delay(80); ESP.restart();}
 }
 void loop(){
   if(!PaperHome::active){serve();finish();return;}

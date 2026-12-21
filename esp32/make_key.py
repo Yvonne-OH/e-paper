@@ -37,3 +37,8 @@ code,tag=card.read_text().split()
 assert len(code)==8 and code.isdigit() and len(set(code))>1 and code not in ('12345678','87654321')
 assert len(tag)==4 and all(c in string.ascii_uppercase+string.digits for c in tag)
 (d/'PaperHomeKey.h').write_text(f'#define PAPER_PIN "{code}"\n#define PAPER_ID "{tag}"\n')
+
+# Public installation identifier to reject builds made for another board.
+import hashlib
+pub=subprocess.check_output(['openssl','rsa','-in',str(private),'-pubout','-outform','DER'],stderr=subprocess.DEVNULL)
+(d/'PaperTarget.h').write_text('#define PAPER_TARGET "PaperC3-OTA1-'+hashlib.sha256(pub).hexdigest()+'"\n')

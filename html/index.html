@@ -146,9 +146,30 @@
  </form>
  </details>
 </details>
+<details id="firmware">
+ <summary>Bluetooth firmware update</summary>
+ <div class="fwGrid">
+  <div>
+   <label for="fwTarget">Update device</label>
+   <select id="fwTarget"><option value="nrf">nRF52811 · Display</option><option value="esp">ESP32-C3 · Network</option></select>
+   <p id="fwNote"></p>
+  </div>
+  <div>
+   <label for="fwFile">Firmware file</label>
+   <div class="fwPicker"><span id="fwPick">Choose ZIP…</span><input type="file" aria-label="Choose firmware file" id="fwFile" accept=".zip"></div>
+   <p id="fwMeta"></p>
+  </div>
+ </div>
+ <div class="fwMeter"><progress id="fwProgress" aria-label="Upload progress" max="1" value="0"></progress><span id="fwPercent">0%</span></div>
+ <div class="fwButtons"><button id="fwPrepare" disabled>Enter DFU mode</button><button id="fwSend" class="primary" disabled>Select DFU &amp; install</button></div>
+ <p id="fwStatus" role="status"></p>
+ <p><strong>External power required.</strong> Keep this page open and stay near Paper. Use only trusted firmware. A failed nRF update may require J-Link recovery.</p>
+</details>
 <footer><span>Paper &nbsp; / &nbsp; nRF52811</span><a href="advanced.html">Advanced tools ↗</a></footer>
 <script src="js/ink.js"></script>
 <script src="js/dithering.js"></script>
 <script src="js/studio.js"></script>
 <script src="js/node.js"></script>
+<script src="js/firmware.js"></script>
+<script src="js/update.js"></script>
 </body></html>

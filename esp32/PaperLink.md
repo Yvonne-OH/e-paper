@@ -6,7 +6,7 @@
 
 1. 用桌面 Chrome 或 Edge 打开 [英文控制页](../html/index.html)，刷新后选择 **Connect**，只选自己的 NRF_EPD 设备。蓝牙只连 nRF，ESP32 没有配网页或 BLE 服务。
 2. 展开 **Apple Home · HomeKit**，首次先保存 Wi-Fi。HomeKit 默认关闭，升级旧配置也不自动启用。开关通过 nRF 单独保存，不重填网络凭据。**开启会增加功耗，必须持续接入外部电源。** 关闭后恢复请求间深睡，苹果家庭会显示无响应，已配对关系保留。电源提示由用户确认，板子无法检测外部电源。
-3. 开启后等待约 10 秒，点击 **Request readings**。看到 HomeKit online 后，在同一局域网的 iPhone「家庭」里点 + → 添加配件，扫描 **Open private pairing QR** 打开的本地二维码（仅构建机可用），或使用 .build/homekit.txt 首个八位数字手动配对。二维码及配对码不要公开。HomeKit online 表示服务在线，配对结果以家庭 App 为准。读数由 nRF 请求触发，请开启空气采集。温湿度和 TVOC 来自 21VOC，TVOC 按 HomeKit 量程上限截到 1000 µg/m³。任一空气指标超过墨水屏现有阈值时报告差，否则报告良好。eCO₂ 与 HCHO 单独数值在控制页查看。采集失败标记故障。
+3. 开启后等待约 10 秒，点击 **Request readings**。看到 HomeKit online 后，在同一局域网的 iPhone「家庭」里点 + → 添加配件，扫描 **Open private pairing QR** 打开的本地二维码（仅构建机可用），或使用 .build/bleota.txt 首个八位数字手动配对。二维码及配对码不要公开。HomeKit online 表示服务在线，配对结果以家庭 App 为准。读数由 nRF 请求触发，请开启空气采集。温湿度和 TVOC 来自 21VOC，TVOC 按 HomeKit 量程上限截到 1000 µg/m³。任一空气指标超过墨水屏现有阈值时报告差，否则报告良好。eCO₂ 与 HCHO 单独数值在控制页查看。采集失败标记故障。
 4. 网页顶部从左至右显示网页与 nRF 的蓝牙连接、最近一次 nRF 与 ESP32 串口校验结果、ESP32 上次唤醒的 Wi-Fi 结果。时间是浏览器收到回执的本地时间。墨水屏在全刷时更新快照，网页的蓝、绿、橙图标分别对应蓝牙、串口和 Wi-Fi。墨水屏用红色蓝牙、黑色双箭头和黑色 Wi-Fi。未连接、未验证的图标隐藏。关闭 HomeKit 后 ESP32 平时休眠。
 5. **Optional · Wi-Fi, time & weather** 用于网络、校时和天气。输入 2.4 GHz Wi-Fi，按需启用 NTP 和天气，设置当地 UTC 偏移分钟数，中国大陆为 480。网页默认北京（BJ）。选择 **City name** 并填写中文城市名，或选 **Device IP**。缩写按拼音首字母自动生成，常见多音字有单独校正。手动模式可以在 **City code** 指定两个英文字母。ESP32 直接请求[国内 UAPI](https://uapis.cn/docs/api-reference/get-misc-weather) 获取实况和三天预报。IP 模式由服务按设备公网出口 IP 估算城市，VPN 或运营商出口可能造成偏差。天气设置仅保存城市名、可选缩写或 IP 模式，不保存经纬度。旧坐标和旧版城市编号在读取配置时移除，Wi-Fi 和校时保留。请选择新方式并保存以启用天气。天气缓存 30 分钟，失败时限当日且最多 2 小时。时钟显示当前天气和室外温度，月历显示今天起三天的天气、最低和最高温度，单位为 °C。
 6. 点击 **Pair Mac** 可单独配对，不会写入网络设置。点击 **Save to ESP32 via Paper** 也会自动发起首次配对。配对时，将墨水屏上的六位数字输入电脑的系统蓝牙配对框。不要在聊天或网页输入验证码。成功后在同一台电脑上可复用绑定。板子仅保存最近一台电脑的绑定，切换电脑或清除绑定后可能需要在系统蓝牙设置中忽略旧设备再连接。若配对时短暂断开，网页会尝试重连同一设备，不自动重发设置。请检查状态再保存。配对页会覆盖静态图片和文字，需要重新发送。看到 Saved 后点 **Request readings** 测试，再同步 Clock 或 Calendar。每次保存替换完整配置。勾选 Clear stored network settings 再保存可恢复离线。
@@ -36,9 +36,9 @@ umask 077
 swift tools/home_card.swift
 D="$HOME/.local/share/arduino-cli"
 F=esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=no_ota
-arduino-cli --config-file "$D/arduino-cli.yaml" compile -b "$F" --build-path "$PWD/.build/homekit" --build-property "compiler.cpp.extra_flags=-I$PWD/GUI -I$PWD/.build" esp32/PaperNode
+arduino-cli --config-file "$D/arduino-cli.yaml" compile -b "$F" --build-path "$PWD/.build/bleota" --build-property "compiler.cpp.extra_flags=-I$PWD/GUI -I$PWD/.build" esp32/PaperNode
 ```
 
-ESP32 使用项目 partitions.csv 合并应用槽，保留 NVS 和文件区，当前不支持 OTA。两板需使用同一版串口协议。
+ESP32 使用项目 partitions.csv 的双应用槽，保留 NVS 并取消 SPIFFS。旧设备首次迁移需要 USB，详见[蓝牙升级](../docs/firmware.md)。两板需使用同一版串口协议。
 
 nRF 的 HEX 仅含应用，已有 DFU 引导的板子还要匹配应用校验页。请勿直接擦除整机。
