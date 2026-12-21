@@ -1,6 +1,6 @@
 # Paper · 21VOC 空气时钟
 
-> **新增 [ESP32-C3 按需唤醒与 Home Assistant](esp32/PaperLink.md)**。以下持续供电和直连说明适用于原版硬件。
+> **旧版直连硬件**。新版双板使用 [PaperLink 与苹果家庭](esp32/PaperLink.md)，21VOC TX 接 ESP32-C3 的 GPIO0。以下直连说明只适用于旧版。
 
 [英文控制页](html/index.html) · [构建与板级说明](START.md) · [手机预览](docs/ink/mobile.png)
 
