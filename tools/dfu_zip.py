@@ -31,8 +31,9 @@ def package(app, version, key):
           field(7,len(app))+field(8,digest)+field(9,0)+field(10,field(1,1)+field(2,b'')))
     command=field(1,1)+field(2,init)
     alg=ec.ECDSA(hashes.SHA256())
-    sig=key.sign(command,alg)
-    key.public_key().verify(sig,command,alg)
+    # Nordic Secure DFU signs the serialized InitCommand, without its Command wrapper.
+    sig=key.sign(init,alg)
+    key.public_key().verify(sig,init,alg)
     raw=b''.join(x.to_bytes(32,'little') for x in utils.decode_dss_signature(sig))
     return field(2,field(1,command)+field(2,0)+field(3,raw))
 

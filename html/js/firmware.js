@@ -93,7 +93,7 @@ const PaperFirmware=(()=>{
    const raw=Uint8Array.from(atob('BBhRrgtxuKSN0nweencA5oxlVeWlUXuJ/pjK63OOmT/PVV4hbJb+BvKzezSN+MHA/m8Z97W8492gWA4MGcfjIgg='),c=>c.charCodeAt(0));
    const key=await crypto.subtle.importKey('raw',raw,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
    const sig=signed[3].slice();sig.subarray(0,32).reverse();sig.subarray(32).reverse();
-   check(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,sig,signed[1]),'Signature does not match the Paper bootloader.');
+   check(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,sig,cmd[2]),'Signature does not match the Paper bootloader.');
    return {bin,dat,version:init[1],sha:hex(sha)};
  }
  async function control(ch,opcode,args=[],button=false){
@@ -138,6 +138,9 @@ const PaperFirmware=(()=>{
        while(pos<end){
          const next=Math.min(end,pos+20);
          await packet.writeValueWithoutResponse(b.subarray(pos,next));
+         // A completed no-response write may still be queued on macOS.
+         // Pace packets so the Nordic bootloader can drain the queue before CRC.
+         await new Promise(resolve=>setTimeout(resolve,12));
          pos=next;
        }
        const c=await op(3);
